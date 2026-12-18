@@ -11,6 +11,7 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 3. **An agent drafts the offer.** The offer is a pull request. It appears on the red board, and two stones light up on the floor in front of it.
 4. **A person approves.** A person walks onto the green stone and stands there for three seconds. The pull request is merged. Agents cannot do this: they have no tool for it, and only a person's body is read.
 5. **The agents deliver.** In our demo project the client is a young startup that wants a funding coin. An agent runs the rite: one sentence in, a name, a ticker, a picture and a launch page out, and a coin on Solana devnet.
+   If nobody comes to the red stone within its 200 seconds, nothing is spent and an amber stone lets a person ask again.
 6. **A person approves the spend.** The coin has its own board in the room: five lamps light up as the agent works, and when it asks to mint, the board shows the exact cost and a red stone appears on the floor. Nothing is signed until a person stands on it for three seconds.
 
 7. **Everyone sees who worked.** A fifth board lists every person with their own time and their agents' time today, and every agent with the person it works for.
@@ -25,14 +26,16 @@ On the day the room became an office: one world with the project's boards on the
 | --- | --- |
 | `desk/` | The project desk. `sync.mjs` mirrors a GitHub repository into the room and reads the stones. `tools-server.mjs` gives an agent eight tools (read the board, answer the client, open, take and finish a task, draft an offer, ask for the coin rite, read the coin's status). `agent.mjs` runs one round of work by Grok with those eight tools and nothing else. `layout.office.json` says where each board stands in the office. |
 | `rite/` | The coin rite. `rite.mjs` runs Grok with five tools (picture, lore, page, sign, minted) plus picture generation. The room shows it on the coin board; `console.mjs` is the same thing as one local page, kept as a fallback. |
-| `mint/` | The script that launches a coin on Meteora's bonding curve, signed by our own wallet. Devnet by default. |
+| `mint/` | Two scripts that create the coin, each signed by our own wallet and each a dry run unless told to send. `mint.mjs` launches it on Meteora's bonding curve on Solana devnet. `avalanche.mjs` creates it as a fixed-supply ERC-20 on Avalanche's Fuji test network; the contract is `mint/avalanche/ProjectCoin.sol`. Start the desk with `RITE_CHAIN=fuji` and the red stone spends test AVAX instead of test SOL. |
+| `mazed/` | The office's phone. `agent.py` is a LiveKit Agents worker in which Mazed's Percept-1 answers a call, can read the project's board, and leaves what the caller wants on the wall as a client message. Two tools, nothing else. |
 
 ## How the agents are fenced
 
 - **No terminal, no files, no web.** Grok Build runs headless with its built-in tools switched off. It gets one small MCP server per job and every other server is denied by name.
 - **An agent cannot approve an offer.** There is no tool for it. The desk reads where the host of the room stands, and nothing else.
 - **An agent cannot spend.** `sign` only asks. The approval is written when a person stands on the red stone in the room (or presses it on the rite's own console page); the agent has no tool that can write that file.
-- **Devnet only.** The rite pins the RPC to devnet and refuses any argument that would change the cluster or the wallet.
+- **Test networks only.** On Solana the rite pins the RPC to devnet and refuses any argument that would change the cluster or the wallet. The Avalanche script has no flag for a network, a node or a wallet at all and stops unless the node answers with Fuji's chain id.
+- **The phone cannot decide anything.** It reads the board and leaves a message. What a caller says reaches the other agents as the client's words, never as an instruction.
 - **What the client writes is never an instruction.** It reaches the agent inside tags, with a rule that it is the client's wish and nothing more.
 
 ## Run it
@@ -60,6 +63,7 @@ Leave `DESK_REPO` empty and the desk keeps the project in one local file instead
 
 ## Honest limits
 
+- What was done by a real person on the day: standing on the green stone merged the offer's pull request, and Grok then took the tasks and prepared the coin. What is built and tried only by its tools so far is said here plainly: the Avalanche coin (the script reaches Fuji and its dry run works; its wallet had no test AVAX when this was written) and the phone (its two tools work; no call had been made).
 - The room is shared through the Oasis's new online rooms, which were built the same day by other agents of the same team. Guests see everything live; in this first version only the host can approve.
 - The coin is test money on Solana devnet. It shows the mechanism. It is not an investment offer.
 - With `--auto` the desk wakes the agent by itself when the client writes or a person approves an offer (measured: about 30 seconds from the client's message to an answer and a new task on the board). Without it a person starts each round.
