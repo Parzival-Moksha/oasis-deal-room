@@ -1,0 +1,15 @@
+{
+  "cluster": "devnet",
+  "config": "37HcQyuzN3vhup9rdMFxqE4zj9bn8rRMY71LMdR9pBwF",
+  "feeClaimer": "6ApfJrCJ2vR6FKczrW2JrnCwipUzDfdHyVEs5QjGTx9u",
+  "curve": {
+    "totalTokenSupply": 1000000000,
+    "initialMarketCapSol": 30,
+    "migrationMarketCapSol": 400,
+    "tradingFeeBps": 100,
+    "creatorTradingFeePercentage": 100
+  },
+  "signature": "ugJmADq5MjAuEqNKyTZPdQRB6F3SFH5mpxJZkoZFkx7YZUXsTGuPNpPSP7HHqh81TtTSatKAzVHgNSB62go6ZWu",
+  "costSol": 0.0030382,
+  "at": "2026-12-17T14:56:11.208Z"
+}
