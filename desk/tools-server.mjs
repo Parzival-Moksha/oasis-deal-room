@@ -148,7 +148,7 @@ const TOOLS = [
   },
   {
     name: "coin_status",
-    description: "Read how the coin rite stands: running, waiting for a person at the red stone, minted (with the coin address, its Solscan link and the launch page), refused or expired.",
+    description: "Read how the coin rite stands: running, waiting for a person at the red stone, minted (with the coin address, its explorer link and the launch page), refused or expired.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async run() {
       const r = latestRite();
@@ -156,7 +156,7 @@ const TOOLS = [
       const lines = [`Rite ${r.runId}: ${r.status}${r.live ? " (running now)" : ""}.`];
       if (r.name) lines.push(`Coin: ${r.name} ($${r.ticker}).`);
       if (r.status === "waiting") lines.push("It waits for a person to press the red stone. You cannot press it.");
-      if (r.coin) lines.push(`Coin address: ${r.coin}`, `Solscan: ${r.solscan}`, `Launch page: ${r.page}`);
+      if (r.coin) lines.push(`Coin address: ${r.coin}`, `Explorer: ${r.solscan}`, `Launch page: ${r.page}`);
       if (["refused", "expired", "stopped"].includes(r.status) && !r.coin) lines.push("No coin was minted and nothing was spent. A new rite may be started if the team still wants the coin.");
       return lines.join("\n");
     },

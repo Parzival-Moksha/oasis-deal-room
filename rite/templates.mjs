@@ -10,9 +10,9 @@ export function coinBlock(coin) {
     return `${COIN_START}<div class="coin waiting"><span class="label">Coin address</span>` +
       `<span class="addr">not minted yet</span></div>${COIN_END}`;
   }
-  return `${COIN_START}<div class="coin live"><span class="label">Coin address (Solana devnet, test money)</span>` +
+  return `${COIN_START}<div class="coin live"><span class="label">Coin address (${e(coin.chain || "Solana devnet")}, test money)</span>` +
     `<code class="addr">${e(coin.mint)}</code>` +
-    `<a class="scan" href="${e(coin.solscan)}" rel="noopener">See it on Solscan</a></div>${COIN_END}`;
+    `<a class="scan" href="${e(coin.solscan)}" rel="noopener">See it on ${e(coin.explorer || "Solscan")}</a></div>${COIN_END}`;
 }
 
 // Put the coin block into a page that was rendered earlier.
@@ -103,7 +103,7 @@ ${top}
 <p class="pitch">${e(pitch)}</p>
 <p class="story">${e(story)}</p>
 ${coinBlock(coin)}
-<footer>A rehearsal on Solana devnet. This coin is test money and is worth nothing.</footer>
+<footer>Made on a test network. This coin is test money and is worth nothing.</footer>
 </div>
 </body>
 </html>

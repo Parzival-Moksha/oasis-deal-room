@@ -114,6 +114,8 @@ export function riteView() {
     waiting: waiting
       ? { askedAt: approval.askedAt, expiresAt: approval.expiresAt, costSol: approval.costSol, createSol: approval.createSol, firstBuySol: approval.firstBuySol }
       : null,
+    unit: best.coin?.unit ?? approval?.unit ?? "SOL",
+    chain: best.coin?.chain ?? approval?.chain ?? null,
     minting: live && approval?.status === "minting",
     coin: best.coin?.mint ?? null,
     costSol: best.coin?.costSol ?? null,

@@ -171,11 +171,11 @@ export function offersBoard(state) {
 export const RITE_APPROVE = [-0.6, 0, 3.2];
 export const RITE_REFUSE = [2.0, 0, 3.2];
 const RITE_STONES = ["picture", "lore", "page", "sign", "minted"];
-const sol = (n) => (Math.round(Number(n) * 1e4) / 1e4).toString();
+const sol = (n) => { const v = Number(n); return v > 0 && v < 0.0001 ? "under 0.0001" : (Math.round(v * 1e4) / 1e4).toString(); };
 const clock = (iso) => new Date(iso).toTimeString().slice(0, 8);
 
 export function coinBoard(rite) {
-  const objects = frame("THE COIN", "one sentence in, one coin out · Solana devnet, test money", "#35d0ba");
+  const objects = frame("THE COIN", `one sentence in, one coin out - ${rite?.chain ?? "a test network"}, test money`, "#35d0ba");
   if (!rite) {
     objects.push(emptyLine("No coin yet. It starts when an offer is approved."));
     return { key: "coin", name: "Deal room: the coin", objects };
@@ -211,10 +211,10 @@ export function coinBoard(rite) {
     if (small) objects.push(text(0, y - 0.14, 0.13, small, 0.09, "#f3ecdc"));
   };
   if (rite.coin) {
-    banner("#1f5f3b", rite.stones.minted ? "MINTED" : "MINTED · stamping the page", `${rite.coin}  ·  cost ${sol(rite.costSol)} SOL of test money`);
+    banner("#1f5f3b", rite.stones.minted ? "MINTED" : "MINTED · stamping the page", `${rite.coin}  -  cost ${sol(rite.costSol)} ${rite.unit} of test money`);
   } else if (waiting) {
-    banner("#7d130d", `THIS SPENDS ${sol(rite.waiting.costSol)} SOL OF TEST MONEY`,
-      `${sol(rite.waiting.createSol)} to create the coin, ${sol(rite.waiting.firstBuySol)} to buy  ·  a person decides on the red stone before ${clock(rite.waiting.expiresAt)}`);
+    banner("#7d130d", `THIS SPENDS ${sol(rite.waiting.costSol)} ${rite.unit} OF TEST MONEY`,
+      `${sol(rite.waiting.createSol)} to create the coin, ${sol(rite.waiting.firstBuySol)} to buy  -  a person decides on the red stone before ${clock(rite.waiting.expiresAt)}`);
   } else if (rite.minting) {
     banner("#7a5a12", "APPROVED · MINTING NOW", "a person approved the spend; the coin is being created on chain");
   } else if (rite.status === "refused") {
@@ -234,7 +234,7 @@ export function coinBoard(rite) {
       objects.push(text(x, 0.66, z, label, size, color));
       objects.push(text(x, 0.44, z, hint, 0.1, INK));
     };
-    stone(RITE_APPROVE, STONE_RADIUS * 2, "#ff3b2f", "THE RED STONE", `stand here 3 seconds to spend ${sol(rite.waiting.costSol)} SOL`, 0.22);
+    stone(RITE_APPROVE, STONE_RADIUS * 2, "#ff3b2f", "THE RED STONE", `stand here 3 seconds to spend ${sol(rite.waiting.costSol)} ${rite.unit}`, 0.22);
     stone(RITE_REFUSE, STONE_RADIUS * 1.2, "#8f98a6", "REFUSE", "stand here 3 seconds", 0.14);
   }
   return { key: "coin", name: "Deal room: the coin", objects };

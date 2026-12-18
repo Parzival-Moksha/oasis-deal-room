@@ -27,7 +27,24 @@ import {
 import { renderPage, stamp } from "./templates.mjs";
 
 const DEVNET_RPC = "https://api.devnet.solana.com";
-const MAX_FIRST_BUY_SOL = 0.1;
+// The network the coin is made on. Solana's test network by default; RITE_CHAIN=fuji makes it on
+// Avalanche's test network instead (a plain coin with a fixed supply, so there is no first buy there).
+// Both are test money. Neither can be pointed at a real-money network from here.
+const CHAINS = {
+  solana: {
+    label: "Solana devnet", cluster: "devnet", unit: "SOL", maxFirstBuy: 0.1, explorer: "Solscan",
+    token: (mint) => `https://solscan.io/token/${mint}?cluster=devnet`,
+    tx: (sig) => `https://solscan.io/tx/${sig}?cluster=devnet`,
+  },
+  fuji: {
+    label: "Avalanche Fuji testnet", cluster: "fuji", unit: "AVAX", maxFirstBuy: 0, explorer: "Snowtrace",
+    token: (mint) => `https://testnet.snowtrace.io/address/${mint}`,
+    tx: (sig) => `https://testnet.snowtrace.io/tx/${sig}`,
+  },
+};
+const CHAIN = CHAINS[process.env.RITE_CHAIN === "fuji" ? "fuji" : "solana"];
+const AVALANCHE_SCRIPT = path.join(MINT_DIR, "avalanche.mjs");
+const MAX_FIRST_BUY_SOL = CHAIN.maxFirstBuy;
 const MAX_ASKS = 2; // a failed mint may be asked for once more, and needs a new press of the stone
 // One `sign` call waits this long for the human before it answers "waiting". Measured on 18 Dec with 12 s:
 // Grok stopped by itself after 12 identical "waiting" answers, 32 s before the ask ran out. With 25 s the
@@ -224,6 +241,12 @@ function mintArgv({ name, ticker, pitch, imageUrl, firstBuySol, send }) {
   for (const v of values) {
     if (typeof v !== "string" || v.length === 0 || v.startsWith("-")) fail("refused: a value for the mint is empty or starts with \"-\".");
   }
+  if (CHAIN.cluster === "fuji") {
+    // The Avalanche script takes no network, node or wallet argument at all: it is pinned to Fuji inside.
+    const argv = [AVALANCHE_SCRIPT, "coin", "--name", name, "--symbol", ticker, "--base-url", `${PUBLIC_BASE}/meta`, "--description", pitch, "--image", imageUrl];
+    if (send === true) argv.push("--send");
+    return argv;
+  }
   const argv = [
     MINT_SCRIPT, "coin",
     "--name", name,
@@ -262,24 +285,28 @@ function parseMint({ code, out, err }) {
   let record = null;
   if (m) { try { record = JSON.parse(m[0]); } catch {} }
   const simFailed = /simulation FAILED/.test(out);
-  const holds = out.match(/wallet holds ([0-9.]+) SOL/);
+  const holds = out.match(/holds ([0-9.]+) (?:SOL|AVAX)/);
   const errLine = (err.split(/\r?\n/).find((l) => l.startsWith("error:")) || "").slice(0, 300);
   return { code, record, simFailed, walletSol: holds ? Number(holds[1]) : null, errLine };
 }
 
 function coinFromRecord(record, firstBuySol) {
-  if (record.cluster !== "devnet") fail("refused: the mint did not run on devnet.");
+  if (record.cluster !== CHAIN.cluster) fail(`refused: the mint did not run on ${CHAIN.label}.`);
+  if (typeof record.mint !== "string" || !record.mint) fail("refused: the mint gave no coin address.");
   return {
     mint: record.mint,
-    pool: record.pool,
+    pool: record.pool ?? null,
     creator: record.creator,
     signature: record.signature,
     costSol: record.costSol,
     firstBuySol,
     uri: record.uri,
-    cluster: "devnet",
-    solscan: `https://solscan.io/token/${record.mint}?cluster=devnet`,
-    solscanTx: `https://solscan.io/tx/${record.signature}?cluster=devnet`,
+    cluster: CHAIN.cluster,
+    chain: CHAIN.label,
+    unit: CHAIN.unit,
+    explorer: CHAIN.explorer,
+    solscan: CHAIN.token(record.mint), // the coin's page on the chain's explorer (the field keeps its first name)
+    solscanTx: CHAIN.tx(record.signature),
     at: record.at,
   };
 }
@@ -288,6 +315,7 @@ async function askForStone(run, args, attempt) {
   let buy = args.firstBuySol ?? 0;
   if (typeof buy === "string" && buy.trim() !== "") buy = Number(buy);
   if (typeof buy !== "number" || !Number.isFinite(buy) || buy < 0) fail("firstBuySol must be a number of SOL, 0 or more.");
+  if (CHAIN.maxFirstBuy === 0) buy = 0; // no first buy on this network: the coin is simply created
   if (buy > MAX_FIRST_BUY_SOL) fail(`firstBuySol is capped at ${MAX_FIRST_BUY_SOL} SOL. Ask again with ${MAX_FIRST_BUY_SOL} or less.`);
   buy = Math.round(buy * 1000) / 1000;
   const { name, ticker, pitch } = run.state.lore;
@@ -296,9 +324,9 @@ async function askForStone(run, args, attempt) {
   const res = parseMint(await runMint(mintArgv({ name, ticker, pitch, imageUrl, firstBuySol: buy, send: false })));
   if (res.code !== 0 || !res.record) fail(`the dry run of the mint did not work${res.errLine ? ` (${res.errLine})` : ""}. Nothing was spent. You may call sign once more.`);
   if (res.simFailed || typeof res.record.costSol !== "number") {
-    fail(`the dry run of the mint failed on chain${res.walletSol !== null ? ` (the wallet holds ${res.walletSol} SOL)` : ""}. Nothing was spent. You may call sign once more.`);
+    fail(`the dry run of the mint failed on chain${res.walletSol !== null ? ` (the wallet holds ${res.walletSol} ${CHAIN.unit})` : ""}. Nothing was spent. You may call sign once more.`);
   }
-  if (res.record.cluster !== "devnet" || res.record.sent !== false) fail("refused: the dry run was not a devnet dry run.");
+  if (res.record.cluster !== CHAIN.cluster || res.record.sent !== false) fail(`refused: the dry run was not a ${CHAIN.label} dry run.`);
 
   const costSol = res.record.costSol;
   const approval = {
@@ -306,10 +334,12 @@ async function askForStone(run, args, attempt) {
     attempt,
     costSol,
     firstBuySol: buy,
-    createSol: Math.round((costSol - buy) * 1e9) / 1e9,
+    createSol: buy > 0 ? Math.round((costSol - buy) * 1e9) / 1e9 : costSol,
     walletSol: res.walletSol,
     name, ticker,
-    cluster: "devnet",
+    cluster: CHAIN.cluster,
+    chain: CHAIN.label,
+    unit: CHAIN.unit,
     askedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + APPROVAL_WINDOW_MS).toISOString(),
   };
@@ -320,7 +350,7 @@ async function askForStone(run, args, attempt) {
 
 const waitingText = (a) => {
   const left = Math.max(0, Math.round((Date.parse(a.expiresAt) - Date.now()) / 1000));
-  return `waiting for the human to press the red stone. It would spend ${a.costSol} SOL of test money ` +
+  return `waiting for the human to press the red stone. It would spend ${a.costSol} ${CHAIN.unit} of test money ` +
     `(${a.createSol} to create the coin, ${a.firstBuySol} to buy). Nothing is minted yet. ` +
     `Call sign again (same arguments) to keep waiting; ${left} seconds are left.`;
 };
@@ -364,12 +394,12 @@ async function toolSign(run, args) {
   if (approval.status === "refused") {
     run.state.status = "refused";
     run.state.done = true;
-    return { summary: "the human refused. Nothing was minted", text: "The human refused. Nothing was minted and no SOL was spent. Do not call sign or minted again. Tell the founder in one sentence and stop." };
+    return { summary: "the human refused. Nothing was minted", text: "The human refused. Nothing was minted and no money was spent. Do not call sign or minted again. Tell the founder in one sentence and stop." };
   }
   if (approval.status === "expired") {
     run.state.status = "expired";
     run.state.done = true;
-    return { summary: "nobody pressed the red stone in time. Nothing was minted", text: "Nobody pressed the red stone in time. Nothing was minted and no SOL was spent. Do not call sign or minted again. Tell the founder in one sentence and stop." };
+    return { summary: "nobody pressed the red stone in time. Nothing was minted", text: "Nobody pressed the red stone in time. Nothing was minted and no money was spent. Do not call sign or minted again. Tell the founder in one sentence and stop." };
   }
   if (approval.status === "minting") {
     fail("a mint was started and did not report back. It is not tried again on its own: a human must look at the wallet first. Stop here.");
@@ -408,9 +438,9 @@ async function toolSign(run, args) {
     name, symbol: ticker, description: pitch, image: imageUrl, story, createdOn: "the Oasis",
   });
   return {
-    summary: `minted ${coin.mint} for ${coin.costSol} SOL`,
-    text: `Minted on Solana devnet. Coin address: ${coin.mint}. It cost ${coin.costSol} SOL of test money ` +
-      `(first buy ${coin.firstBuySol}). Solscan: ${coin.solscan}. Next: call minted with this address.`,
+    summary: `minted ${coin.mint} for ${coin.costSol} ${CHAIN.unit}`,
+    text: `Minted on ${CHAIN.label}. Coin address: ${coin.mint}. It cost ${coin.costSol} ${CHAIN.unit} of test money ` +
+      `(first buy ${coin.firstBuySol}). ${CHAIN.explorer}: ${coin.solscan}. Next: call minted with this address.`,
   };
 }
 
@@ -434,8 +464,8 @@ function toolMinted(run, args) {
   const pageUrl = `${CONSOLE_URL}/runs/${run.runId}/index.html`;
   return {
     summary: `page stamped with ${coin.mint}. The rite is done`,
-    text: `Done. The coin address ${coin.mint} and its Solscan link are on the page. ` +
-      `Solscan: ${coin.solscan}. Page: ${pageUrl}. Summarise for the founder in two or three sentences and stop.`,
+    text: `Done. The coin address ${coin.mint} and its ${CHAIN.explorer} link are on the page. ` +
+      `${CHAIN.explorer}: ${coin.solscan}. Page: ${pageUrl}. Summarise for the founder in two or three sentences and stop.`,
   };
 }
 
@@ -476,17 +506,17 @@ const TOOLS = [
   },
   {
     name: "sign",
-    description: `Ask to mint the coin on Solana devnet, with an optional first buy (at most ${MAX_FIRST_BUY_SOL} SOL). It does not mint by itself: a human must press the red stone. While the answer is "waiting", call sign again with the same arguments. It answers "minted" with the coin address, or says the human refused. Needs picture, lore and page first.`,
+    description: `Ask to mint the coin on ${CHAIN.label}${CHAIN.maxFirstBuy > 0 ? `, with an optional first buy (at most ${MAX_FIRST_BUY_SOL} ${CHAIN.unit})` : " (there is no first buy on this network; any firstBuySol is read as 0)"}. It does not mint by itself: a human must press the red stone. While the answer is "waiting", call sign again with the same arguments. It answers "minted" with the coin address, or says the human refused. Needs picture, lore and page first.`,
     inputSchema: {
       type: "object",
-      properties: { firstBuySol: { type: "number", minimum: 0, maximum: MAX_FIRST_BUY_SOL, description: "SOL to buy of the new coin in the same transaction. 0 for none." } },
+      properties: { firstBuySol: { type: "number", minimum: 0, maximum: 0.1, description: "SOL to buy of the new coin in the same transaction. 0 for none." } },
       additionalProperties: false,
     },
     run: toolSign,
   },
   {
     name: "minted",
-    description: "After sign says the coin is minted: stamp the coin address and its Solscan link into the page and finish the rite.",
+    description: "After sign says the coin is minted: stamp the coin address and its explorer link into the page and finish the rite.",
     inputSchema: {
       type: "object",
       properties: { address: { type: "string", description: "The coin address sign returned." } },

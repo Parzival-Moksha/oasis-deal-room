@@ -107,7 +107,7 @@ async function handleDecide(req, res) {
   if (body.askedAt !== approval.askedAt) return send(res, 409, { error: "the ask changed. Look again." });
   if (Date.now() > Date.parse(approval.expiresAt)) return send(res, 409, { error: "too late, the ask ran out" });
   writeJson(file, { ...approval, status: decision, decidedAt: new Date().toISOString(), decidedBy: "console" });
-  console.log(`${new Date().toISOString()} ${live.runId} ${decision} (${approval.costSol} SOL)`);
+  console.log(`${new Date().toISOString()} ${live.runId} ${decision} (${approval.costSol} ${approval.unit || "SOL"})`);
   return send(res, 200, { ok: true, status: decision });
 }
 
@@ -244,7 +244,7 @@ textarea{width:100%;min-height:84px;background:#0b0a09;color:#ebe6dd;border:1px 
 <body>
 <div class="wrap">
   <h1>The rite <span id="status" class="status hide"></span></h1>
-  <p class="sub">One sentence in, one coin out. Solana devnet, test money only.</p>
+  <p class="sub">One sentence in, one coin out. A test network, test money only.</p>
   <p id="idea" class="idea hide"></p>
 
   <div id="stones" class="stones"></div>
@@ -307,7 +307,7 @@ textarea{width:100%;min-height:84px;background:#0b0a09;color:#ebe6dd;border:1px 
   var shownPic = "";
 
   function show(el, on) { el.classList.toggle("hide", !on); }
-  function sol(n) { return (Math.round(Number(n) * 1e6) / 1e6).toString(); }
+  function sol(n) { var v = Number(n); return v > 0 && v < 0.000001 ? "under 0.000001" : (Math.round(v * 1e6) / 1e6).toString(); }
   function clock(iso) { var d = new Date(iso); return d.toTimeString().slice(0, 8); }
 
   function post(path, body) {
@@ -343,10 +343,10 @@ textarea{width:100%;min-height:84px;background:#0b0a09;color:#ebe6dd;border:1px 
     // the red stone
     show($("red"), waiting);
     if (waiting) {
-      $("redBig").textContent = "This spends " + sol(ap.costSol) + " SOL of test money";
-      $("redParts").textContent = sol(ap.createSol) + " to create the coin, " + sol(ap.firstBuySol) + " to buy. " + ap.name + " ($" + ap.ticker + ") on Solana devnet.";
+      $("redBig").textContent = "This spends " + sol(ap.costSol) + " " + (ap.unit || "SOL") + " of test money";
+      $("redParts").textContent = sol(ap.createSol) + " to create the coin, " + sol(ap.firstBuySol) + " to buy. " + ap.name + " ($" + ap.ticker + ") on " + (ap.chain || "Solana devnet") + ".";
       var left = Math.max(0, Math.round((Date.parse(ap.expiresAt) - Date.parse(d.now)) / 1000));
-      $("redLeft").textContent = left + " seconds left to decide" + (ap.walletSol != null ? ". The wallet holds " + sol(ap.walletSol) + " SOL." : ".");
+      $("redLeft").textContent = left + " seconds left to decide" + (ap.walletSol != null ? ". The wallet holds " + sol(ap.walletSol) + " " + (ap.unit || "SOL") + "." : ".");
     }
 
     // coin card
@@ -370,16 +370,16 @@ textarea{width:100%;min-height:84px;background:#0b0a09;color:#ebe6dd;border:1px 
       $("addr").textContent = coin.mint;
       $("solscan").href = coin.solscan;
       $("pageLink").href = "/runs/" + d.runId + "/index.html";
-      $("cost").textContent = "Spent " + sol(coin.costSol) + " SOL of test money (first buy " + sol(coin.firstBuySol) + ")." +
+      $("cost").textContent = "Spent " + sol(coin.costSol) + " " + (coin.unit || "SOL") + " of test money (first buy " + sol(coin.firstBuySol) + ")." +
         (st.minted ? " The address is stamped on the page." : " The page is not stamped yet.");
     }
 
     // endings without a coin
     var endText = "";
     if (st && !coin) {
-      if (st.status === "refused") endText = "Refused. Nothing was minted and no SOL was spent.";
-      else if (st.status === "expired") endText = "Nobody pressed the red stone in time. Nothing was minted and no SOL was spent.";
-      else if (st.status === "stopped" || (!d.live && !st.done)) endText = "The rite stopped before a coin was minted. No SOL was spent.";
+      if (st.status === "refused") endText = "Refused. Nothing was minted and nothing was spent.";
+      else if (st.status === "expired") endText = "Nobody pressed the red stone in time. Nothing was minted and nothing was spent.";
+      else if (st.status === "stopped" || (!d.live && !st.done)) endText = "The rite stopped before a coin was minted. Nothing was spent.";
     }
     show($("end"), Boolean(endText));
     $("endText").textContent = endText;

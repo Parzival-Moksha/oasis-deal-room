@@ -206,7 +206,7 @@ function finish(exitCode, spawnError) {
   for (const [k, v] of Object.entries(steps)) say(`  ${k.padEnd(8)} at ${v} s`);
   if (state.coin) {
     say(`coin: ${state.coin.mint}`);
-    say(`solscan: ${state.coin.solscan}`);
+    say(`${(state.coin.explorer || "Solscan").toLowerCase()}: ${state.coin.solscan}`);
     say(`page: ${CONSOLE_URL}/runs/${runId}/index.html`);
   }
   if (spawnError) say(`Grok could not start: ${spawnError}`);
