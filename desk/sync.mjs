@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Keeps the room in step with the project, and lets a person decide an offer by standing on a stone.
-//   node sync.mjs --world <worldId> [--origin x,y,z] [--once] [--auto] [--agent Grok]
+//   node sync.mjs --world <worldId> [--origin x,y,z] [--layout file.json] [--once] [--auto] [--agent Grok]
 //   DESK_REPO=owner/name   the project's repository (empty: the local file, for rehearsals)
 //   DESK_HOST=Name         who is written down as the person that approved
 //
@@ -12,7 +12,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { boards, inRoom, offerOnTheStones, RITE_APPROVE, RITE_REFUSE, SCALE, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS } from "./board.mjs";
+import { boards, inWorld, offerOnTheStones, RITE_APPROVE, RITE_REFUSE, SCALE, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS, wallLayout } from "./board.mjs";
 import { oasisClient } from "./oasis.mjs";
 import { spawn } from "node:child_process";
 import { decideRite, latestRite, riteView, serveRiteRequest } from "./coin.mjs";
@@ -30,6 +30,19 @@ const SCENE_PREFIX = "Deal room: ";
 if (!/^[A-Za-z0-9_-]{3,80}$/.test(WORLD)) { console.error("error: give the world: node sync.mjs --world <worldId>"); process.exit(1); }
 if (ORIGIN.length !== 3 || ORIGIN.some((n) => !Number.isFinite(n))) { console.error("error: --origin must be x,y,z"); process.exit(1); }
 
+// Where each board stands. Without --layout the four share one wall at --origin. A layout file names
+// a spot for any of them: { "messages": { "at": [x, y, z], "turn": 90 }, ... } (turn in degrees, 0 faces +z).
+const LAYOUT = wallLayout(ORIGIN);
+if (opt("--layout")) {
+  let given;
+  try { given = JSON.parse(fs.readFileSync(opt("--layout"), "utf8")); } catch (e) { console.error(`error: cannot read the layout: ${e.message}`); process.exit(1); }
+  for (const [key, spot] of Object.entries(given)) {
+    const ok = LAYOUT[key] && Array.isArray(spot?.at) && spot.at.length === 3 && spot.at.every(Number.isFinite) && Number.isFinite(spot.turn ?? 0);
+    if (!ok) { console.error(`error: layout entry "${key}" must be one of messages, tasks, offers, coin with { "at": [x, y, z], "turn": degrees }`); process.exit(1); }
+    LAYOUT[key] = { at: spot.at, turn: spot.turn ?? 0 };
+  }
+}
+
 const store = openStore();
 const oasis = oasisClient();
 const memoFile = path.join(DATA_DIR, `world-${WORLD}.json`);
@@ -40,13 +53,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function draw(state, rite) {
   let changed = 0;
-  for (const b of boards(state, rite)) {
-    const hash = crypto.createHash("sha1").update(JSON.stringify(b.objects)).digest("hex");
+  for (const b of boards(state, rite, LAYOUT)) {
+    const hash = crypto.createHash("sha1").update(JSON.stringify([b.position, b.objects])).digest("hex");
     const had = memo.scenes[b.key];
     if (had && had.hash === hash) continue;
     const made = await oasis.call("self_craft_scene", {
       worldId: WORLD, name: b.name, objects: b.objects,
-      position: [ORIGIN[0] + b.offsetX, ORIGIN[1], ORIGIN[2]],
+      position: b.position,
     });
     memo.scenes[b.key] = { id: made.id, hash };
     saveMemo();
@@ -74,7 +87,7 @@ async function sweepStrays() {
 
 // ---------- the stones ----------
 // Every stone a person can stand on right now: two for the offer that waits, two for the coin's spend.
-const at = (key, s) => { const [x, z] = inRoom(key, s); return [ORIGIN[0] + x, ORIGIN[2] + z]; };
+const at = (key, s) => inWorld(LAYOUT[key], s);
 const R = STONE_RADIUS * SCALE;
 function stones(state, rite) {
   const list = [];

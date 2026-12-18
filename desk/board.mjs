@@ -9,7 +9,22 @@ export const SCALE = 0.8;
 export const SPACING = 5.3; // metres between board centres, in the room
 export const OFFSET = { messages: -1.5 * SPACING, tasks: -0.5 * SPACING, offers: 0.5 * SPACING, coin: 1.5 * SPACING };
 // Where a stone drawn at [x, , z] on a board really lies, relative to the desk's origin.
-export const inRoom = (key, p) => [OFFSET[key] + p[0] * SCALE, p[2] * SCALE];
+// Where each board stands in the world: its foot point and how far it is turned about the vertical
+// axis, in degrees (0 faces +z). By default the four stand side by side on one wall; a layout file
+// can put each one in its own corner of a bigger room.
+export function wallLayout(origin) {
+  const spot = (key) => ({ at: [origin[0] + OFFSET[key], origin[1], origin[2]], turn: 0 });
+  return { messages: spot("messages"), tasks: spot("tasks"), offers: spot("offers"), coin: spot("coin") };
+}
+const spin = (x, z, deg) => {
+  const t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+  return [x * c + z * s, -x * s + z * c];
+};
+// A point given relative to a board (in the board's own metres) as [x, z] in the world.
+export function inWorld(spot, p) {
+  const [x, z] = spin(p[0] * SCALE, p[2] * SCALE, spot.turn);
+  return [spot.at[0] + x, spot.at[2] + z];
+}
 // Where a person stands to approve or refuse the offer that waits, relative to the offers board.
 export const STONE_APPROVE = [-1.3, 0, 3.2];
 export const STONE_REFUSE = [1.3, 0, 3.2];
@@ -230,7 +245,17 @@ function shrink(o) {
   return out;
 }
 
-export function boards(state, rite = null) {
+function turned(o, deg) {
+  if (!deg) return o;
+  const [x, z] = spin(o.position[0], o.position[2], deg);
+  const r = o.rotation ?? [0, 0, 0];
+  return { ...o, position: [x, o.position[1], z], rotation: [r[0], r[1] + (deg * Math.PI) / 180, r[2]] };
+}
+
+export function boards(state, rite = null, layout) {
   return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite)]
-    .map((b) => ({ ...b, offsetX: OFFSET[b.key], objects: b.objects.map(shrink) }));
+    .map((b) => {
+      const spot = layout[b.key];
+      return { ...b, position: spot.at, objects: b.objects.map((o) => turned(shrink(o), spot.turn)) };
+    });
 }
