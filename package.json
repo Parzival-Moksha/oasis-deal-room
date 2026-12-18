@@ -9,6 +9,7 @@
     "desk:agent": "node desk/agent.mjs",
     "rite:console": "node rite/console.mjs",
     "rite": "node rite/rite.mjs",
+    "test": "node --test desk/coin.test.mjs",
     "postinstall": "npm --prefix mint install --no-audit --no-fund"
   },
   "dependencies": {
