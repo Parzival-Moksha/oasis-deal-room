@@ -57,7 +57,9 @@ export function wrap(s, max, lines) {
 }
 
 const box = (x, y, z, w, h, d, color, extra = {}) => ({ type: "box", position: [x, y, z], scale: [w, h, d], color, roughness: 0.85, ...extra });
-const text = (x, y, z, str, size, color = INK) => ({ type: "text", position: [x, y, z], scale: [1, 1, 1], color, text: String(str), fontSize: size });
+// Flat letters with few curve points: bevelled text costs about a million triangles more per room,
+// which a guest's laptop feels.
+const text = (x, y, z, str, size, color = INK) => ({ type: "text", position: [x, y, z], scale: [1, 1, 1], color, text: String(str), fontSize: size, textDepth: 0.08, textBevel: false, textCurveSegments: 2 });
 
 function frame(title, subtitle, accent, w = BOARD_W) {
   const top = BOARD_H + 0.35;
