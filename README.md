@@ -16,6 +16,8 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 
 7. **Everyone sees who worked.** A fifth board lists every person with their own time and their agents' time today, and every agent with the person it works for.
 
+![The Farmhand bay after a person stood on the red stone: four tasks done, the offer approved, the coin minted](docs/farmhand-after-the-red-stone.jpg)
+
 Everyone in the room sees the same boards, live. GitHub is the record; the room is how people and agents look at it together.
 
 On the day the room became an office: one world with the project's boards on the north wall, the client's messages on the south wall, a lane of missions per person on the east side with the "who worked" board behind them, and a gate per client project.
@@ -63,7 +65,7 @@ Leave `DESK_REPO` empty and the desk keeps the project in one local file instead
 
 ## Honest limits
 
-- What was done by a real person on the day: standing on the green stone merged the offer's pull request, and Grok then took the tasks and prepared the coin. What is built and tried only by its tools so far is said here plainly: the Avalanche coin (the script reaches Fuji and its dry run works; its wallet had no test AVAX when this was written) and the phone (its two tools work; no call had been made).
+- What a real person did on the day, at 14:19: stood on the green stone (the offer's pull request, number 7, was merged), then on the red stone (the Farmhand coin was created on Solana devnet, address `68oXRUnUUnWb52VNzQGjjNumwTnULiRAJ52SJN1ofRUi`), and Grok closed the four tasks and told the client. The first time, nobody came to the red stone within its 200 seconds; that is why the amber stone exists. What is built and tried only by its tools so far: the Avalanche coin (the script reaches Fuji and its dry run works; its wallet had no test AVAX when this was written) and the phone (its two tools work; no call had been made).
 - The room is shared through the Oasis's new online rooms, which were built the same day by other agents of the same team. Guests see everything live; in this first version only the host can approve.
 - The coin is test money on Solana devnet. It shows the mechanism. It is not an investment offer.
 - With `--auto` the desk wakes the agent by itself when the client writes or a person approves an offer (measured: about 30 seconds from the client's message to an answer and a new task on the board). Without it a person starts each round.
