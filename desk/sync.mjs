@@ -37,8 +37,8 @@ if (opt("--layout")) {
   let given;
   try { given = JSON.parse(fs.readFileSync(opt("--layout"), "utf8")); } catch (e) { console.error(`error: cannot read the layout: ${e.message}`); process.exit(1); }
   for (const [key, spot] of Object.entries(given)) {
-    const ok = LAYOUT[key] && Array.isArray(spot?.at) && spot.at.length === 3 && spot.at.every(Number.isFinite) && Number.isFinite(spot.turn ?? 0);
-    if (!ok) { console.error(`error: layout entry "${key}" must be one of messages, tasks, offers, coin with { "at": [x, y, z], "turn": degrees }`); process.exit(1); }
+    const ok = (LAYOUT[key] || key === "company") && Array.isArray(spot?.at) && spot.at.length === 3 && spot.at.every(Number.isFinite) && Number.isFinite(spot.turn ?? 0);
+    if (!ok) { console.error(`error: layout entry "${key}" must be one of messages, tasks, offers, coin, company with { "at": [x, y, z], "turn": degrees }`); process.exit(1); }
     LAYOUT[key] = { at: spot.at, turn: spot.turn ?? 0 };
   }
 }
@@ -53,7 +53,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function draw(state, rite) {
   let changed = 0;
-  for (const b of boards(state, rite, LAYOUT)) {
+  for (const b of boards(state, rite, LAYOUT, company)) {
     const hash = crypto.createHash("sha1").update(JSON.stringify([b.position, b.objects])).digest("hex");
     const had = memo.scenes[b.key];
     if (had && had.hash === hash) continue;
@@ -83,6 +83,23 @@ async function sweepStrays() {
   const present = new Set((state.craftedScenes ?? []).map((s) => s.id));
   for (const [key, s] of Object.entries(memo.scenes)) if (!present.has(s.id)) delete memo.scenes[key];
   saveMemo();
+}
+
+// ---------- who worked ----------
+// The Oasis counts every person's and every agent's hours. The desk only reads them (names and
+// numbers) and draws them, so a guest in the room sees them too.
+const COMPANY_URL = process.env.DESK_COMPANY_URL || "http://127.0.0.1:4516/api/village/company";
+let company = null, companyRead = 0;
+async function readCompany() {
+  if (!LAYOUT.company || Date.now() - companyRead < 15_000) return;
+  companyRead = Date.now();
+  try {
+    const res = await fetch(COMPANY_URL, { signal: AbortSignal.timeout(4000), headers: { accept: "application/json" } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const board = data?.board ?? data;
+    if (Array.isArray(board?.leaderboard) || Array.isArray(board?.agents)) company = { leaderboard: board.leaderboard ?? [], agents: board.agents ?? [] };
+  } catch { /* the Oasis is restarting or has no such page yet: keep what was drawn */ }
 }
 
 // ---------- the stones ----------
@@ -202,6 +219,7 @@ async function main() {
         await sweepStrays();
         if (Object.keys(memo.scenes).length < before) { log("a board was gone from the world: drawing it again"); await draw(state, riteView()); }
       }
+      await readCompany();
       const rite = riteView();
       await draw(state, rite); // the coin's board follows the rite within a second
       if (await watchStones(state, rite)) lastRead = 0; // decided: read and redraw at once

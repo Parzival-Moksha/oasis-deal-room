@@ -59,15 +59,15 @@ export function wrap(s, max, lines) {
 const box = (x, y, z, w, h, d, color, extra = {}) => ({ type: "box", position: [x, y, z], scale: [w, h, d], color, roughness: 0.85, ...extra });
 const text = (x, y, z, str, size, color = INK) => ({ type: "text", position: [x, y, z], scale: [1, 1, 1], color, text: String(str), fontSize: size });
 
-function frame(title, subtitle, accent) {
+function frame(title, subtitle, accent, w = BOARD_W) {
   const top = BOARD_H + 0.35;
   return [
-    box(0, 0.35 + BOARD_H / 2, 0, BOARD_W, BOARD_H, 0.14, PANEL),
-    box(0, top + 0.1, 0, BOARD_W + 0.2, 0.16, 0.2, accent, { roughness: 0.4, metalness: 0.3 }),
-    box(-BOARD_W / 2 + 0.2, 0.175, 0, 0.22, 0.35, 0.22, "#2a2d34"),
-    box(BOARD_W / 2 - 0.2, 0.175, 0, 0.22, 0.35, 0.22, "#2a2d34"),
+    box(0, 0.35 + BOARD_H / 2, 0, w, BOARD_H, 0.14, PANEL),
+    box(0, top + 0.1, 0, w + 0.2, 0.16, 0.2, accent, { roughness: 0.4, metalness: 0.3 }),
+    box(-w / 2 + 0.2, 0.175, 0, 0.22, 0.35, 0.22, "#2a2d34"),
+    box(w / 2 - 0.2, 0.175, 0, 0.22, 0.35, 0.22, "#2a2d34"),
     text(0, top - 0.32, 0.09, title, 0.36, accent),
-    text(0, top - 0.66, 0.09, clip(subtitle, 60), 0.12, DIM),
+    text(0, top - 0.66, 0.09, clip(subtitle, 90), 0.12, DIM),
   ];
 }
 
@@ -238,6 +238,46 @@ export function coinBoard(rite) {
   return { key: "coin", name: "Deal room: the coin", objects };
 }
 
+// ---------- who worked ----------
+// The company's day: every person with their own hours and their agents' hours, and every agent
+// with the person it works for. The numbers come from the Oasis (names and numbers only).
+const COMPANY_W = 11.6;
+const hours = (min) => {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+};
+const tokens = (n) => {
+  if (!Number.isFinite(Number(n)) || n === null) return "-";
+  const v = Number(n);
+  return v >= 1e6 ? `${(v / 1e6).toFixed(1)} M` : v >= 1e3 ? `${Math.round(v / 1e3)} k` : String(v);
+};
+
+export function companyBoard(company) {
+  const objects = frame("WHO WORKED TODAY", "every person, and every agent with the person it works for", "#7fd1ff", COMPANY_W);
+  const people = [...(company?.leaderboard ?? [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).slice(0, 6);
+  const agents = [...(company?.agents ?? [])].sort((a, b) => (b.netSec ?? 0) - (a.netSec ?? 0)).slice(0, 7);
+  if (!people.length && !agents.length) {
+    objects.push(emptyLine("No numbers yet."));
+    return { key: "company", name: "Deal room: who worked", objects };
+  }
+  const table = (cx, title, heads, rows, step, size) => {
+    objects.push(text(cx, BOARD_H - 0.62, 0.09, title, 0.17, "#7fd1ff"));
+    heads.forEach(([dx, label]) => { if (label) objects.push(text(cx + dx, BOARD_H - 0.9, 0.09, label, 0.085, DIM)); });
+    rows.forEach((cells, i) => {
+      const y = BOARD_H - 1.26 - i * step;
+      objects.push(box(cx, y, 0.085, 5.5, step - 0.06, 0.05, i % 2 ? "#1b1f27" : "#232936"));
+      cells.forEach((cell, c) => objects.push(text(cx + heads[c][0], y, 0.13, clip(String(cell ?? ""), 15), size, c === 1 ? INK : c === heads.length - 1 ? GOLD : "#cfd6e2")));
+    });
+  };
+  table(-2.9, "PEOPLE",
+    [[-2.4, "RANK"], [-1.35, "WHO"], [0.15, "OWN TIME"], [1.3, "THEIR AGENTS"], [2.35, "SCORE"]],
+    people.map((p) => [p.rank ?? "", p.user, hours(p.carbonMin), hours(p.siliconNetMin), Math.round(Number(p.score) || 0)]), 0.46, 0.18);
+  table(2.9, "AGENTS",
+    [[-2.55, ""], [-1.6, "AGENT"], [-0.2, "WORKS FOR"], [0.8, "WORKING"], [1.6, "AWAKE"], [2.4, "TOKENS"]],
+    agents.map((a, i) => [i + 1, a.name, a.owner, hours((a.netSec ?? 0) / 60), hours((a.grossSec ?? 0) / 60), tokens(a.tokens)]), 0.33, 0.13);
+  return { key: "company", name: "Deal room: who worked", objects };
+}
+
 function shrink(o) {
   const out = { ...o, position: o.position.map((n) => n * SCALE) };
   if (o.type === "text") out.fontSize = o.fontSize * SCALE;
@@ -252,8 +292,10 @@ function turned(o, deg) {
   return { ...o, position: [x, o.position[1], z], rotation: [r[0], r[1] + (deg * Math.PI) / 180, r[2]] };
 }
 
-export function boards(state, rite = null, layout) {
-  return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite)]
+// The fifth board, who worked, is drawn only where the layout gives it a spot.
+export function boards(state, rite = null, layout, company = null) {
+  return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite), companyBoard(company)]
+    .filter((b) => layout[b.key])
     .map((b) => {
       const spot = layout[b.key];
       return { ...b, position: spot.at, objects: b.objects.map((o) => turned(shrink(o), spot.turn)) };
