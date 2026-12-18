@@ -9,6 +9,8 @@ export const RITE_DIR = path.resolve(DESK_DIR, "..", "rite");
 const RUNS = path.join(RITE_DIR, "runs");
 const CONSOLE_URL = `http://127.0.0.1:${Number(process.env.RITE_PORT || 4788)}`;
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/;
+const REQUEST = path.join(DATA_DIR, "rite-request.json");
+const DESK_RITE = path.join(DATA_DIR, "rite-of-this-desk.json");
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
@@ -19,18 +21,13 @@ function newRunId() {
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-// The newest rite by its start time, as a few plain facts. null when there never was one.
+// The rite this desk asked for, as a few plain facts. null when it never asked for one.
+// A rite somebody started by hand at the console is not the client's coin and is not read here.
 export function latestRite() {
-  let best = null, bestAt = -Infinity;
-  let names = [];
-  try { names = fs.readdirSync(RUNS); } catch { return null; }
-  for (const name of names) {
-    if (!RUN_ID.test(name)) continue;
-    const state = readJson(path.join(RUNS, name, "state.json"));
-    const at = Date.parse(state?.startedAt ?? "");
-    if (state && Number.isFinite(at) && at >= bestAt) { best = state; bestAt = at; }
-  }
-  if (!best) return null;
+  const mine = readJson(DESK_RITE);
+  if (!mine || !RUN_ID.test(String(mine.runId))) return null;
+  const best = readJson(path.join(RUNS, mine.runId, "state.json"));
+  if (!best) return fs.existsSync(REQUEST) ? { runId: mine.runId, idea: mine.idea, live: true, status: "starting", name: null, ticker: null, coin: null, solscan: null, stamped: false, page: null, console: `${CONSOLE_URL}/?run=${mine.runId}` } : null;
   const cur = readJson(path.join(RUNS, "current.json"));
   const live = Boolean(cur && cur.runId === best.runId && pidAlive(cur.pid));
   return {
@@ -48,8 +45,6 @@ export function latestRite() {
   };
 }
 
-const REQUEST = path.join(DATA_DIR, "rite-request.json");
-
 export function riteRunning() {
   const cur = readJson(path.join(RUNS, "current.json"));
   return Boolean(cur && pidAlive(cur.pid)) || fs.existsSync(REQUEST);
@@ -61,7 +56,9 @@ export function riteRunning() {
 export function requestRite(idea, who) {
   const runId = newRunId();
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(REQUEST, JSON.stringify({ runId, idea, who, at: new Date().toISOString() }, null, 2));
+  const req = { runId, idea, who, at: new Date().toISOString() };
+  fs.writeFileSync(DESK_RITE, JSON.stringify(req, null, 2));
+  fs.writeFileSync(REQUEST, JSON.stringify(req, null, 2));
   return { runId, console: `${CONSOLE_URL}/?run=${runId}` };
 }
 
