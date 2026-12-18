@@ -1,0 +1,4 @@
+# Only for Grok sessions started in this folder: the owner's global "oasis" plugin (54 world tools) stays off here.
+# The rite gets its five tools from --plugin-dir, nothing else.
+[plugins]
+disabled = ["oasis"]
