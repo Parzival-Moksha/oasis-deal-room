@@ -181,7 +181,9 @@ async function watchStones(state, rite) {
   if (Date.now() - standing.since < DWELL_MS) return false;
   armed.delete(on.subject);
   standing = { key: null, since: 0 };
-  await on.act();
+  // A person stood there: a dropped connection must not make them do it twice.
+  try { await on.act(); }
+  catch (e) { log(`${on.subject}: could not be done (${e.message}); trying once more`); await sleep(2000); await on.act(); }
   if (on.name !== "take") log(`${on.subject}: ${on.name === "approve" ? "approved" : on.name === "again" ? "asked again" : "refused"} by ${HOST_NAME}, standing on the stone`);
   return true;
 }
