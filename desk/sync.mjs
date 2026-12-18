@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Keeps the room in step with the project, and lets a person decide an offer by standing on a stone.
 //   node sync.mjs --world <worldId> [--origin x,y,z] [--layout file.json] [--once] [--auto] [--agent Grok]
+//   node sync.mjs --world <worldId> --layout file.json --only coin --mirror
+//     a second room that shows only some boards. --mirror: it draws and reads its stones, and leaves
+//     waking the agent and starting the coin rite to the main desk.
 //   DESK_REPO=owner/name   the project's repository (empty: the local file, for rehearsals)
 //   DESK_HOST=Name         who is written down as the person that approved
 //
@@ -42,6 +45,17 @@ if (opt("--layout")) {
     LAYOUT[key] = { at: spot.at, turn: spot.turn ?? 0 };
   }
 }
+
+// --only coin,offers : this room shows just these boards (and has just their stones).
+if (opt("--only")) {
+  const keep = new Set(opt("--only").split(",").map((k) => k.trim()));
+  for (const key of Object.keys(LAYOUT)) if (!keep.has(key)) delete LAYOUT[key];
+  if (!Object.keys(LAYOUT).length) { console.error("error: --only names no board this desk has"); process.exit(1); }
+}
+const MIRROR = argv.includes("--mirror");
+// A room without the project's three boards has no need to read the project at all.
+const READS_PROJECT = Boolean(LAYOUT.messages || LAYOUT.tasks || LAYOUT.offers);
+const NO_PROJECT = { source: "none", tasks: [], messages: [], offers: [] };
 
 const store = openStore();
 const oasis = oasisClient();
@@ -108,12 +122,13 @@ const at = (key, s) => inWorld(LAYOUT[key], s);
 const R = STONE_RADIUS * SCALE;
 function stones(state, rite) {
   const list = [];
-  const offer = offerOnTheStones(state);
+  const offer = LAYOUT.offers ? offerOnTheStones(state) : null;
   if (offer) {
     const subject = `offer #${offer.id}`;
     list.push({ subject, name: "approve", pos: at("offers", STONE_APPROVE), radius: R, act: () => store.decideOffer(offer.id, "approved", HOST_NAME) });
     list.push({ subject, name: "refuse", pos: at("offers", STONE_REFUSE), radius: R, act: () => store.decideOffer(offer.id, "refused", HOST_NAME) });
   }
+  if (!LAYOUT.coin) return list;
   if (rite?.waiting) {
     const subject = `the spend of rite ${rite.runId} asked at ${rite.waiting.askedAt}`;
     list.push({ subject, name: "approve", pos: at("coin", RITE_APPROVE), radius: R, act: () => decideRite(rite.runId, rite.waiting.askedAt, "approved", HOST_NAME) });
@@ -176,7 +191,7 @@ function news(state) {
 }
 
 function maybeWakeAgent(state) {
-  if (!AUTO || round) return;
+  if (!AUTO || MIRROR || round) return;
   const now = news(state);
   if (handled === null) { handled = state.messages.some((m) => !m.answered) ? "" : now; } // first look: only open messages count as new
   const fresh = now.split(",").filter((k) => k && !handled.split(",").includes(k));
@@ -200,20 +215,20 @@ function maybeWakeAgent(state) {
 const READ_EVERY_MS = store.kind === "github" ? 10_000 : 2_000;
 
 async function main() {
-  log(`the desk mirrors ${store.kind === "github" ? `github.com/${store.repo}` : "the local file"} into world ${WORLD} at ${ORIGIN.join(",")}`);
+  log(`the desk mirrors ${store.kind === "github" ? `github.com/${store.repo}` : "the local file"} into world ${WORLD}: ${Object.keys(LAYOUT).join(", ")}${MIRROR ? " (mirror)" : ""}`);
   await sweepStrays();
   let state = null, lastRead = 0, lastSweep = Date.now();
   for (;;) {
     try {
       if (!state || Date.now() - lastRead >= READ_EVERY_MS) {
-        state = await store.snapshot();
+        state = READS_PROJECT ? await store.snapshot() : NO_PROJECT;
         lastRead = Date.now();
         const n = await draw(state, riteView());
         if (n) log(`redrew ${n} board${n > 1 ? "s" : ""}: ${state.messages.length} messages, ${state.tasks.length} tasks, ${state.offers.length} offers`);
         maybeWakeAgent(state);
       }
       if (ONCE) return;
-      serveRiteRequest(log);
+      if (!MIRROR) serveRiteRequest(log);
       // Others build in the same world. If a save of theirs dropped a board or brought back an old
       // copy, put it right within a minute.
       if (Date.now() - lastSweep > 45_000) {
