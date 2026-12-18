@@ -287,6 +287,22 @@ export function companyBoard(company) {
   return { key: "company", name: "Deal room: who worked", objects };
 }
 
+// ---------- a new take ----------
+// One stone on the floor for rehearsing: three seconds on it put every card away and stop a running
+// coin rite, and a little later the client writes again. Drawn only where the layout gives it a spot.
+export function takeStone(take) {
+  const d = STONE_RADIUS * 2, color = "#6f8fb8";
+  const hint = take?.clientIn
+    ? `boards cleared - the client writes at ${take.clientIn}`
+    : "stand here 3 seconds: boards cleared, the client writes again";
+  return { key: "take", name: "Deal room: new take", objects: [
+    { type: "cylinder", position: [0, 0.03, 0], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 },
+    { type: "cylinder", position: [0, 0.07, 0], scale: [d, 0.08, d], color, roughness: 0.5, emissive: color, emissiveIntensity: 0.35 },
+    text(0, 0.66, 0, "NEW TAKE", 0.2, color),
+    text(0, 0.44, 0, hint, 0.1, INK),
+  ] };
+}
+
 function shrink(o) {
   const out = { ...o, position: o.position.map((n) => n * SCALE) };
   if (o.type === "text") out.fontSize = o.fontSize * SCALE;
@@ -302,8 +318,8 @@ function turned(o, deg) {
 }
 
 // The fifth board, who worked, is drawn only where the layout gives it a spot.
-export function boards(state, rite = null, layout, company = null) {
-  return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite), companyBoard(company)]
+export function boards(state, rite = null, layout, company = null, take = null) {
+  return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite), companyBoard(company), takeStone(take)]
     .filter((b) => layout[b.key])
     .map((b) => {
       const spot = layout[b.key];

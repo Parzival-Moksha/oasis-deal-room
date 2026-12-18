@@ -2,6 +2,7 @@
 // Keeps the room in step with the project, and lets a person decide an offer by standing on a stone.
 //   node sync.mjs --world <worldId> [--origin x,y,z] [--layout file.json] [--once] [--auto] [--agent Grok]
 //   node sync.mjs --world <worldId> --layout file.json --only coin --mirror
+//   a layout entry "take" puts a NEW TAKE stone on the floor (see "a new take" below)
 //     a second room that shows only some boards. --mirror: it draws and reads its stones, and leaves
 //     waking the agent and starting the coin rite to the main desk.
 //   DESK_REPO=owner/name   the project's repository (empty: the local file, for rehearsals)
@@ -18,7 +19,7 @@ import path from "node:path";
 import { boards, inWorld, offerOnTheStones, RITE_APPROVE, RITE_REFUSE, SCALE, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS, wallLayout } from "./board.mjs";
 import { oasisClient } from "./oasis.mjs";
 import { spawn } from "node:child_process";
-import { askRiteAgain, decideRite, latestRite, riteView, serveRiteRequest } from "./coin.mjs";
+import { askRiteAgain, decideRite, latestRite, resetRite, riteView, serveRiteRequest, stopTree } from "./coin.mjs";
 import { DATA_DIR, DESK_DIR, openStore } from "./store.mjs";
 
 const argv = process.argv.slice(2);
@@ -40,8 +41,8 @@ if (opt("--layout")) {
   let given;
   try { given = JSON.parse(fs.readFileSync(opt("--layout"), "utf8")); } catch (e) { console.error(`error: cannot read the layout: ${e.message}`); process.exit(1); }
   for (const [key, spot] of Object.entries(given)) {
-    const ok = (LAYOUT[key] || key === "company") && Array.isArray(spot?.at) && spot.at.length === 3 && spot.at.every(Number.isFinite) && Number.isFinite(spot.turn ?? 0);
-    if (!ok) { console.error(`error: layout entry "${key}" must be one of messages, tasks, offers, coin, company with { "at": [x, y, z], "turn": degrees }`); process.exit(1); }
+    const ok = (LAYOUT[key] || key === "company" || key === "take") && Array.isArray(spot?.at) && spot.at.length === 3 && spot.at.every(Number.isFinite) && Number.isFinite(spot.turn ?? 0);
+    if (!ok) { console.error(`error: layout entry "${key}" must be one of messages, tasks, offers, coin, company, take with { "at": [x, y, z], "turn": degrees }`); process.exit(1); }
     LAYOUT[key] = { at: spot.at, turn: spot.turn ?? 0 };
   }
 }
@@ -65,17 +66,25 @@ const saveMemo = () => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFi
 const log = (line) => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Every board that arrives in the room plays the Oasis' arrival effect and its sound. The hours on
+// "who worked" change every minute, so that board is drawn again only every COMPANY_EVERY_MS, or
+// at once when a new name appears on it.
+const COMPANY_EVERY_MS = Math.max(1, Number(process.env.DESK_COMPANY_EVERY_MIN) || 10) * 60_000;
+const whoIsOnIt = () => JSON.stringify([(company?.leaderboard ?? []).map((p) => p.user), (company?.agents ?? []).map((a) => [a.name, a.owner])]);
+
 async function draw(state, rite) {
   let changed = 0;
-  for (const b of boards(state, rite, LAYOUT, company)) {
+  for (const b of boards(state, rite, LAYOUT, company, takeView())) {
     const hash = crypto.createHash("sha1").update(JSON.stringify([b.position, b.objects])).digest("hex");
     const had = memo.scenes[b.key];
     if (had && had.hash === hash) continue;
+    const who = b.key === "company" ? whoIsOnIt() : undefined;
+    if (b.key === "company" && had && had.who === who && Date.now() - (had.at ?? 0) < COMPANY_EVERY_MS) continue;
     const made = await oasis.call("self_craft_scene", {
       worldId: WORLD, name: b.name, objects: b.objects,
       position: b.position,
     });
-    memo.scenes[b.key] = { id: made.id, hash };
+    memo.scenes[b.key] = { id: made.id, hash, at: Date.now(), who };
     saveMemo();
     // The new board is up before the old one goes, so the room never shows a hole.
     if (had?.id) { try { await oasis.call("remove_object", { worldId: WORLD, objectId: had.id }); } catch {} }
@@ -128,6 +137,9 @@ function stones(state, rite) {
     list.push({ subject, name: "approve", pos: at("offers", STONE_APPROVE), radius: R, act: () => store.decideOffer(offer.id, "approved", HOST_NAME) });
     list.push({ subject, name: "refuse", pos: at("offers", STONE_REFUSE), radius: R, act: () => store.decideOffer(offer.id, "refused", HOST_NAME) });
   }
+  if (LAYOUT.take && !MIRROR) {
+    list.push({ subject: "a new take", name: "take", pos: [LAYOUT.take.at[0], LAYOUT.take.at[2]], radius: R, act: () => newTake(`${HOST_NAME}, standing on the stone`, TAKE_CLIENT_AFTER_S) });
+  }
   if (!LAYOUT.coin) return list;
   if (rite?.waiting) {
     const subject = `the spend of rite ${rite.runId} asked at ${rite.waiting.askedAt}`;
@@ -170,7 +182,7 @@ async function watchStones(state, rite) {
   armed.delete(on.subject);
   standing = { key: null, since: 0 };
   await on.act();
-  log(`${on.subject}: ${on.name === "approve" ? "approved" : on.name === "again" ? "asked again" : "refused"} by ${HOST_NAME}, standing on the stone`);
+  if (on.name !== "take") log(`${on.subject}: ${on.name === "approve" ? "approved" : on.name === "again" ? "asked again" : "refused"} by ${HOST_NAME}, standing on the stone`);
   return true;
 }
 
@@ -211,6 +223,46 @@ function maybeWakeAgent(state) {
   });
 }
 
+// ---------- a new take ----------
+// For rehearsing the same story many times. A person asks for it (the stone in the room, or
+// `node cli.mjs new-take`): the agent's round and a running coin rite are stopped, every card is put
+// away on GitHub (label `archived`, nothing deleted), and a little later the client writes again.
+const TAKE_REQUEST = path.join(DATA_DIR, "take-request.json");
+const CLIENT_FILE = path.join(DESK_DIR, "demo-client.json");
+const TAKE_CLIENT_AFTER_S = Math.max(0, Number(process.env.DESK_TAKE_CLIENT_AFTER_S ?? 30) || 0);
+let clientAt = 0;
+const takeView = () => (clientAt ? { clientIn: new Date(clientAt).toTimeString().slice(0, 8) } : null);
+
+async function newTake(by, clientAfterS) {
+  log(`new take asked by ${by}: putting the boards away`);
+  if (round?.pid) stopTree(round.pid);
+  const rite = resetRite(by);
+  const { archived } = await store.archiveAll();
+  handled = "";
+  clientAt = Number.isFinite(clientAfterS) && clientAfterS >= 0 && fs.existsSync(CLIENT_FILE) ? Date.now() + clientAfterS * 1000 : 0;
+  log(`new take: ${archived} cards put away${rite.stopped ? ", a running coin rite stopped" : ""}${clientAt ? `; the client writes again in ${clientAfterS} s` : ""}`);
+}
+
+async function serveTake() {
+  if (MIRROR || !READS_PROJECT) return false;
+  let did = false;
+  if (fs.existsSync(TAKE_REQUEST)) {
+    let req = {};
+    try { req = JSON.parse(fs.readFileSync(TAKE_REQUEST, "utf8")); } catch {}
+    fs.rmSync(TAKE_REQUEST, { force: true });
+    await newTake(String(req.by || "somebody at the command line"), req.clientAfterS === null ? NaN : Number(req.clientAfterS ?? TAKE_CLIENT_AFTER_S));
+    did = true;
+  }
+  if (clientAt && Date.now() >= clientAt) {
+    clientAt = 0;
+    const m = JSON.parse(fs.readFileSync(CLIENT_FILE, "utf8"));
+    const made = await store.addMessage(m);
+    log(`the client wrote (message #${made.id}): ${m.title}`);
+    did = true;
+  }
+  return did;
+}
+
 // ---------- the loop ----------
 const READ_EVERY_MS = store.kind === "github" ? 10_000 : 2_000;
 
@@ -228,6 +280,7 @@ async function main() {
         maybeWakeAgent(state);
       }
       if (ONCE) return;
+      if (await serveTake()) lastRead = 0; // read and redraw at once
       if (!MIRROR) serveRiteRequest(log);
       // Others build in the same world. If a save of theirs dropped a board or brought back an old
       // copy, put it right within a minute.

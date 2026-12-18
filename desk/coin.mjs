@@ -2,7 +2,7 @@
 // it went. It cannot press the red stone: only the rite's console writes an approval, and only for a person.
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { DATA_DIR, DESK_DIR } from "./store.mjs";
 
 export const RITE_DIR = path.resolve(DESK_DIR, "..", "rite");
@@ -12,8 +12,33 @@ const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/;
 const REQUEST = path.join(DATA_DIR, "rite-request.json");
 const DESK_RITE = path.join(DATA_DIR, "rite-of-this-desk.json");
 
+const TAKE = path.join(DATA_DIR, "take.json");
+
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+// When the current take of the demo began (0: never reset). Rites from before it are not shown.
+const takeStartedAt = () => Date.parse(readJson(TAKE)?.at ?? "") || 0;
+
+// Ends a process and everything it started (on Windows a plain kill leaves the children running).
+export function stopTree(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(pid);
+    return true;
+  } catch { return false; }
+}
+
+// A new take: a rite that is still running is stopped, a rite that was asked for is dropped, and
+// the coin board forgets every earlier rite. The run folders stay on disk; nothing on chain changes.
+export function resetRite(by) {
+  const cur = readJson(path.join(RUNS, "current.json"));
+  const stopped = Boolean(cur && pidAlive(cur.pid)) && stopTree(cur.pid);
+  fs.rmSync(REQUEST, { force: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(TAKE, JSON.stringify({ at: new Date().toISOString(), by: String(by ?? "") }, null, 2));
+  return { stopped };
+}
 
 function newRunId() {
   const d = new Date();
@@ -26,6 +51,7 @@ function newRunId() {
 export function latestRite() {
   const mine = readJson(DESK_RITE);
   if (!mine || !RUN_ID.test(String(mine.runId))) return null;
+  if (takeStartedAt() && !(Date.parse(mine.at ?? "") > takeStartedAt())) return null; // an earlier take's rite
   const best = readJson(path.join(RUNS, mine.runId, "state.json"));
   if (!best) return fs.existsSync(REQUEST) ? { runId: mine.runId, offerId: mine.offerId ?? null, idea: mine.idea, live: true, status: "starting", name: null, ticker: null, coin: null, solscan: null, stamped: false, page: null, console: `${CONSOLE_URL}/?run=${mine.runId}` } : null;
   const cur = readJson(path.join(RUNS, "current.json"));
@@ -104,7 +130,7 @@ export function riteView() {
     if (!RUN_ID.test(name)) continue;
     const state = readJson(path.join(RUNS, name, "state.json"));
     const at = Date.parse(state?.startedAt ?? "");
-    if (state && Number.isFinite(at) && at >= bestAt) { best = state; bestAt = at; }
+    if (state && Number.isFinite(at) && at >= bestAt && at > takeStartedAt()) { best = state; bestAt = at; }
   }
   if (!best) return null;
   const cur = readJson(path.join(RUNS, "current.json"));

@@ -34,14 +34,15 @@ export function githubStore(repo) {
 
   async function snapshot() {
     const [issues, pulls] = await Promise.all([
-      ghJson(["issue", "list", ...R, "--state", "all", "--limit", "100",
+      ghJson(["issue", "list", ...R, "--state", "all", "--limit", "100", "--search", "-label:archived",
         "--json", "number,title,body,labels,assignees,state,author,comments,updatedAt,url"]),
-      ghJson(["pr", "list", ...R, "--state", "all", "--limit", "40",
+      ghJson(["pr", "list", ...R, "--state", "all", "--limit", "40", "--search", "-label:archived",
         "--json", "number,title,body,state,headRefName,mergedAt,updatedAt,url,labels"]),
     ]);
     const tasks = [], messages = [];
     for (const i of issues ?? []) {
       const l = names(i);
+      if (l.includes("archived")) continue; // put away by a new take; still on GitHub
       if (l.includes("task")) {
         const status = i.state === "CLOSED" || l.includes("done") ? "done" : l.includes("wip") ? "wip" : "todo";
         tasks.push({ id: i.number, title: i.title, status, who: whoOf(i), url: i.url, updatedAt: i.updatedAt });
@@ -54,7 +55,7 @@ export function githubStore(repo) {
         });
       }
     }
-    const offers = (pulls ?? []).filter((p) => p.headRefName?.startsWith("offer/")).map((p) => ({
+    const offers = (pulls ?? []).filter((p) => p.headRefName?.startsWith("offer/") && !names(p).includes("archived")).map((p) => ({
       id: p.number, title: p.title,
       text: (p.body ?? "").trim(),
       amount: p.body?.match(/^Price:\s*(.+)$/m)?.[1]?.trim() ?? null,
@@ -133,5 +134,26 @@ export function githubStore(repo) {
     return { id, status: decision };
   }
 
-  return { kind: "github", repo, snapshot, addMessage, replyMessage, openTask, claimTask, finishTask, draftOffer, decideOffer };
+  // A new take: every card on the boards is put away. Nothing is deleted: each issue and pull request
+  // gets the label `archived` (the boards skip those) and what was still open is closed.
+  async function archiveAll() {
+    await ensureLabel("archived", "30363d");
+    const [issues, pulls] = await Promise.all([
+      ghJson(["issue", "list", ...R, "--state", "all", "--limit", "100", "--search", "-label:archived", "--json", "number,labels,state"]),
+      ghJson(["pr", "list", ...R, "--state", "all", "--limit", "40", "--search", "-label:archived", "--json", "number,labels,state,headRefName"]),
+    ]);
+    const cards = [
+      ...(issues ?? []).filter((i) => names(i).includes("task") || names(i).includes("message")),
+      ...(pulls ?? []).filter((p) => p.headRefName?.startsWith("offer/")),
+    ].filter((x) => !names(x).includes("archived"));
+    // A pull request is an issue too on GitHub, so one pair of calls puts either away.
+    const putAway = async (x) => {
+      await gh(["api", "-X", "POST", `repos/${repo}/issues/${x.number}/labels`, "-f", "labels[]=archived"]);
+      if (x.state === "OPEN") await gh(["api", "-X", "PATCH", `repos/${repo}/issues/${x.number}`, "-f", "state=closed"]);
+    };
+    for (let i = 0; i < cards.length; i += 8) await Promise.all(cards.slice(i, i + 8).map(putAway));
+    return { archived: cards.length };
+  }
+
+  return { kind: "github", repo, snapshot, addMessage, replyMessage, openTask, claimTask, finishTask, draftOffer, decideOffer, archiveAll };
 }

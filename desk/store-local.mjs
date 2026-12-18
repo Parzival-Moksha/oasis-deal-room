@@ -62,6 +62,12 @@ export function localStore(file) {
       const o = { id: d.next++, title: clean(title, 120), text: String(text ?? "").trim(), amount: clean(amount, 60) || null, who: clean(who, 40), status: "waiting", updatedAt: now() };
       d.offers.push(o); write(d); return { id: o.id };
     },
+    async archiveAll() {
+      const d = read();
+      const archived = d.tasks.length + d.messages.length + d.offers.length;
+      write({ next: d.next, tasks: [], messages: [], offers: [] });
+      return { archived };
+    },
     async decideOffer(id, decision, by) {
       const d = read();
       const o = find(d.offers, id, "offer");
