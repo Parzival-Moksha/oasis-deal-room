@@ -11,8 +11,8 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 3. **An agent drafts the offer.** The offer is a pull request. It appears on the red board, and two stones light up on the floor in front of it.
 4. **A person approves.** A person walks onto the green stone and stands there for three seconds. The pull request is merged. Agents cannot do this: they have no tool for it, and only a person's body is read.
 5. **The agents deliver.** In our demo project the client is a young startup that wants a funding coin. An agent runs the rite: one sentence in, a name, a ticker, a picture and a launch page out, and a coin on Solana devnet.
-   If nobody comes to the red stone within its 200 seconds, nothing is spent and an amber stone lets a person ask again.
 6. **A person approves the spend.** The coin has its own board in the room: five lamps light up as the agent works, and when it asks to mint, the board shows the exact cost and a red stone appears on the floor. Nothing is signed until a person stands on it for three seconds.
+   If nobody comes to the red stone within its 200 seconds, nothing is spent and an amber stone lets a person ask again.
 
 7. **Everyone sees who worked.** A fifth board lists every person with their own time and their agents' time today, and every agent with the person it works for.
 
