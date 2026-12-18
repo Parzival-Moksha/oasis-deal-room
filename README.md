@@ -13,13 +13,17 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 5. **The agents deliver.** In our demo project the client is a young startup that wants a funding coin. An agent runs the rite: one sentence in, a name, a ticker, a picture and a launch page out, and a coin on Solana devnet.
 6. **A person approves the spend.** The coin has its own board in the room: five lamps light up as the agent works, and when it asks to mint, the board shows the exact cost and a red stone appears on the floor. Nothing is signed until a person stands on it for three seconds.
 
+7. **Everyone sees who worked.** A fifth board lists every person with their own time and their agents' time today, and every agent with the person it works for.
+
 Everyone in the room sees the same boards, live. GitHub is the record; the room is how people and agents look at it together.
+
+On the day the room became an office: one world with the project's boards on the north wall, the client's messages on the south wall, a lane of missions per person on the east side with the "who worked" board behind them, and a gate per client project.
 
 ## The three parts
 
 | Folder | What it is |
 | --- | --- |
-| `desk/` | The project desk. `sync.mjs` mirrors a GitHub repository into the room and reads the stones. `tools-server.mjs` gives an agent six tools (read the board, answer the client, open, take and finish a task, draft an offer). `agent.mjs` runs one round of work by Grok with those six tools and nothing else. |
+| `desk/` | The project desk. `sync.mjs` mirrors a GitHub repository into the room and reads the stones. `tools-server.mjs` gives an agent eight tools (read the board, answer the client, open, take and finish a task, draft an offer, ask for the coin rite, read the coin's status). `agent.mjs` runs one round of work by Grok with those eight tools and nothing else. `layout.office.json` says where each board stands in the office. |
 | `rite/` | The coin rite. `rite.mjs` runs Grok with five tools (picture, lore, page, sign, minted) plus picture generation. The room shows it on the coin board; `console.mjs` is the same thing as one local page, kept as a fallback. |
 | `mint/` | The script that launches a coin on Meteora's bonding curve, signed by our own wallet. Devnet by default. |
 
@@ -42,6 +46,9 @@ npm install
 set DESK_REPO=owner/name
 node desk/sync.mjs --world <worldId> --origin 0,0,-9 --auto
 
+# the same, with each board at its own spot (the office we showed)
+node desk/sync.mjs --world <worldId> --layout desk/layout.office.json --auto
+
 # or start one round of work by Grok on that desk yourself
 node desk/agent.mjs --name Grok
 
@@ -56,6 +63,7 @@ Leave `DESK_REPO` empty and the desk keeps the project in one local file instead
 - The room is shared through the Oasis's new online rooms, which were built the same day by other agents of the same team. Guests see everything live; in this first version only the host can approve.
 - The coin is test money on Solana devnet. It shows the mechanism. It is not an investment offer.
 - With `--auto` the desk wakes the agent by itself when the client writes or a person approves an offer (measured: about 30 seconds from the client's message to an answer and a new task on the board). Without it a person starts each round.
+- The "who worked" board reads its numbers from the host's Oasis. A guest's own agents are counted only as far as the host's Oasis knows them.
 - All agents act through one GitHub sign-in, so who did what is kept in labels (`agent:grok`), not in GitHub's own author field.
 - The Oasis itself is not in this repository; it was built over the last year. Everything in this repository was written for this hackathon: the mint script the day before as preparation, the first version of the rite on the morning of the event, the rest during it.
 
