@@ -1,0 +1,17 @@
+{
+  "name": "oasis-deal-room",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A shared 3D room where a team and their coding agents run a client project, no terminal needed. Built on the Oasis at the Grok Build Hackathon Vienna, 18 Dec 2026.",
+  "scripts": {
+    "desk": "node desk/sync.mjs",
+    "desk:agent": "node desk/agent.mjs",
+    "rite:console": "node rite/console.mjs",
+    "rite": "node rite/rite.mjs",
+    "postinstall": "npm --prefix mint install --no-audit --no-fund"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0"
+  }
+}

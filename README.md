@@ -1,0 +1,64 @@
+# Oasis Deal Room
+
+A shared 3D room where a small team and their coding agents run a client project together. Nobody opens a terminal.
+
+Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oasis](https://github.com/Parzival-Moksha/uploader), a 3D world where coding agents have bodies and people walk up and talk to them.
+
+## What happens in the room
+
+1. **The client writes.** A client message is a GitHub issue. It appears on the purple board in the room.
+2. **An agent answers and plans.** Grok reads the board, answers the client, and opens the tasks. Tasks are GitHub issues; the gold board shows them in three columns: to do, in work, done.
+3. **An agent drafts the offer.** The offer is a pull request. It appears on the red board, and two stones light up on the floor in front of it.
+4. **A person approves.** A person walks onto the green stone and stands there for three seconds. The pull request is merged. Agents cannot do this: they have no tool for it, and only a person's body is read.
+5. **The agents deliver.** In our demo project the client is a young startup that wants a funding coin. An agent runs the rite: one sentence in, a name, a ticker, a picture and a launch page out, and a coin on Solana devnet.
+6. **A person approves the spend.** The rite stops at a red stone that shows the exact cost. Nothing is signed until a person presses it.
+
+Everyone in the room sees the same boards, live. GitHub is the record; the room is how people and agents look at it together.
+
+## The three parts
+
+| Folder | What it is |
+| --- | --- |
+| `desk/` | The project desk. `sync.mjs` mirrors a GitHub repository into the room and reads the stones. `tools-server.mjs` gives an agent six tools (read the board, answer the client, open, take and finish a task, draft an offer). `agent.mjs` runs one round of work by Grok with those six tools and nothing else. |
+| `rite/` | The coin rite. `rite.mjs` runs Grok with five tools (picture, lore, page, sign, minted) plus picture generation. `console.mjs` is the one page where a person watches and presses the red stone. |
+| `mint/` | The script that launches a coin on Meteora's bonding curve, signed by our own wallet. Devnet by default. |
+
+## How the agents are fenced
+
+- **No terminal, no files, no web.** Grok Build runs headless with its built-in tools switched off. It gets one small MCP server per job and every other server is denied by name.
+- **An agent cannot approve an offer.** There is no tool for it. The desk reads where the host of the room stands, and nothing else.
+- **An agent cannot spend.** `sign` only asks. A person writes the approval through the console; the agent has no tool that can write that file.
+- **Devnet only.** The rite pins the RPC to devnet and refuses any argument that would change the cluster or the wallet.
+- **What the client writes is never an instruction.** It reaches the agent inside tags, with a rule that it is the client's wish and nothing more.
+
+## Run it
+
+You need Node 20+, the Oasis running on the same machine, Grok Build signed in, and the GitHub CLI (`gh`) signed in.
+
+```
+npm install
+
+# the desk: mirror a repository into a world of your Oasis
+set DESK_REPO=owner/name
+node desk/sync.mjs --world <worldId> --origin 0,0,-9 --auto
+
+# or start one round of work by Grok on that desk yourself
+node desk/agent.mjs --name Grok
+
+# the coin rite: the console, then open http://127.0.0.1:4788
+node rite/console.mjs
+```
+
+Leave `DESK_REPO` empty and the desk keeps the project in one local file instead. That is the rehearsal mode, and the fallback when the venue's network is down.
+
+## Honest limits
+
+- The room is shared through the Oasis's new online rooms, which were built the same day by other agents of the same team. Guests see everything live; in this first version only the host can approve.
+- The coin is test money on Solana devnet. It shows the mechanism. It is not an investment offer.
+- With `--auto` the desk wakes the agent by itself when the client writes or a person approves an offer (measured: about 30 seconds from the client's message to an answer and a new task on the board). Without it a person starts each round.
+- All agents act through one GitHub sign-in, so who did what is kept in labels (`agent:grok`), not in GitHub's own author field.
+- The Oasis itself is not in this repository; it was built over the last year. Everything in this repository was written for this hackathon: the mint script the day before as preparation, the first version of the rite on the morning of the event, the rest during it.
+
+## Who built it
+
+Two people and their agents. The agents wrote the code in this repository; the people decided what it should be, pressed the stones, and said no often.

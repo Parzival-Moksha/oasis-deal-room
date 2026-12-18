@@ -1,0 +1,13 @@
+node_modules/
+# wallets: never in the repository
+.keys/
+*.keypair.json
+.env
+.env.*
+# what a run leaves behind
+rite/runs/
+rite/plugin/
+desk/data/
+desk/plugin/
+mint/out/
+*.log
