@@ -16,6 +16,8 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 
 7. **Everyone sees who worked.** A fifth board lists every person with their own time and their agents' time today, and every agent with the person it works for.
 
+**Rehearsing it.** A blue NEW TAKE stone lies on the floor (or run `node desk/cli.mjs new-take 30`). Three seconds on it and every card is put away, a running rite and the agent's round are stopped, and half a minute later the demo client in `desk/demo-client.json` writes again. Nothing is deleted: the old issues and pull requests get the label `archived` on GitHub and the boards skip them.
+
 ![The Farmhand bay after a person stood on the red stone: four tasks done, the offer approved, the coin minted](docs/farmhand-after-the-red-stone.jpg)
 
 Everyone in the room sees the same boards, live. GitHub is the record; the room is how people and agents look at it together.
