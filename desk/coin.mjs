@@ -114,12 +114,26 @@ export function riteView() {
     waiting: waiting
       ? { askedAt: approval.askedAt, expiresAt: approval.expiresAt, costSol: approval.costSol, createSol: approval.createSol, firstBuySol: approval.firstBuySol }
       : null,
+    // The project's own rite ran out of time (or stopped) before a coin existed: a person may ask again.
+    retry: own && !live && !best.coin && (best.status === "expired" || !best.done),
     unit: best.coin?.unit ?? approval?.unit ?? "SOL",
     chain: best.coin?.chain ?? approval?.chain ?? null,
     minting: live && approval?.status === "minting",
     coin: best.coin?.mint ?? null,
     costSol: best.coin?.costSol ?? null,
   };
+}
+
+// A person stood on the "ask again" stone: the project's rite ran out of time before anybody came to
+// the red stone. The same idea goes through the same rite once more, and the spend is asked for again.
+export function askRiteAgain(runId, by) {
+  const mine = readJson(DESK_RITE);
+  if (!mine || mine.runId !== runId || typeof mine.idea !== "string") throw new Error("that is not the project's rite");
+  if (riteRunning()) throw new Error("a coin rite is already running");
+  const state = readJson(path.join(RUNS, runId, "state.json"));
+  if (state?.coin) throw new Error("the coin already exists");
+  if (state && state.status === "refused") throw new Error("a person refused this spend; it is not asked again from the room");
+  return requestRite(mine.idea, `${by}, asking again`);
 }
 
 // A person stood on the red stone in the room. This writes the same approval the rite's console

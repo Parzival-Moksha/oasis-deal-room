@@ -11,3 +11,7 @@ desk/data/
 desk/plugin/
 mint/out/
 *.log
+
+# the Mazed phone: its Python environment
+mazed/.venv/
+__pycache__/

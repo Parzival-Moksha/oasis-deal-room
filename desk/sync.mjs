@@ -15,7 +15,7 @@ import path from "node:path";
 import { boards, inWorld, offerOnTheStones, RITE_APPROVE, RITE_REFUSE, SCALE, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS, wallLayout } from "./board.mjs";
 import { oasisClient } from "./oasis.mjs";
 import { spawn } from "node:child_process";
-import { decideRite, latestRite, riteView, serveRiteRequest } from "./coin.mjs";
+import { askRiteAgain, decideRite, latestRite, riteView, serveRiteRequest } from "./coin.mjs";
 import { DATA_DIR, DESK_DIR, openStore } from "./store.mjs";
 
 const argv = process.argv.slice(2);
@@ -119,6 +119,9 @@ function stones(state, rite) {
     list.push({ subject, name: "approve", pos: at("coin", RITE_APPROVE), radius: R, act: () => decideRite(rite.runId, rite.waiting.askedAt, "approved", HOST_NAME) });
     list.push({ subject, name: "refuse", pos: at("coin", RITE_REFUSE), radius: R * 0.6, act: () => decideRite(rite.runId, rite.waiting.askedAt, "refused", HOST_NAME) });
   }
+  if (rite?.retry) {
+    list.push({ subject: `the rite ${rite.runId} that ran out of time`, name: "again", pos: at("coin", RITE_APPROVE), radius: R, act: () => askRiteAgain(rite.runId, HOST_NAME) });
+  }
   return list;
 }
 
@@ -152,7 +155,7 @@ async function watchStones(state, rite) {
   armed.delete(on.subject);
   standing = { key: null, since: 0 };
   await on.act();
-  log(`${on.subject}: ${on.name === "approve" ? "approved" : "refused"} by ${HOST_NAME}, standing on the stone`);
+  log(`${on.subject}: ${on.name === "approve" ? "approved" : on.name === "again" ? "asked again" : "refused"} by ${HOST_NAME}, standing on the stone`);
   return true;
 }
 

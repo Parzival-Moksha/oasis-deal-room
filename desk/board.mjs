@@ -220,13 +220,20 @@ export function coinBoard(rite) {
   } else if (rite.status === "refused") {
     banner("#2a2d34", "REFUSED", "a person refused the spend. Nothing was minted, nothing was spent.");
   } else if (rite.status === "expired") {
-    banner("#2a2d34", "NOBODY APPROVED IN TIME", "Nothing was minted, nothing was spent.");
+    banner("#2a2d34", "NOBODY CAME TO THE RED STONE IN TIME", "Nothing was minted, nothing was spent. Stand on the amber stone to ask again.");
   } else if (!rite.live) {
     banner("#2a2d34", "THE RITE STOPPED", "Nothing was minted, nothing was spent.");
   } else {
     banner("#1b2530", "THE AGENT IS WORKING", "name and ticker, then the picture, then the launch page");
   }
 
+  if (rite.retry) {
+    const [x, , z] = RITE_APPROVE, d = STONE_RADIUS * 2, color = "#f0a63a";
+    objects.push({ type: "cylinder", position: [x, 0.03, z], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 });
+    objects.push({ type: "cylinder", position: [x, 0.07, z], scale: [d, 0.08, d], color, roughness: 0.5, emissive: color, emissiveIntensity: 0.6 });
+    objects.push(text(x, 0.66, z, "ASK AGAIN", 0.2, color));
+    objects.push(text(x, 0.44, z, "stand here 3 seconds: the agent asks for the spend once more", 0.1, INK));
+  }
   if (waiting) {
     const stone = ([x, , z], d, color, label, hint, size) => {
       objects.push({ type: "cylinder", position: [x, 0.03, z], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 });
