@@ -12,10 +12,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { boards, offerOnTheStones, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS, SPACING } from "./board.mjs";
+import { boards, inRoom, offerOnTheStones, RITE_APPROVE, RITE_REFUSE, SCALE, STONE_APPROVE, STONE_REFUSE, STONE_RADIUS } from "./board.mjs";
 import { oasisClient } from "./oasis.mjs";
 import { spawn } from "node:child_process";
-import { latestRite, serveRiteRequest } from "./coin.mjs";
+import { decideRite, latestRite, riteView, serveRiteRequest } from "./coin.mjs";
 import { DATA_DIR, DESK_DIR, openStore } from "./store.mjs";
 
 const argv = process.argv.slice(2);
@@ -38,9 +38,9 @@ const saveMemo = () => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFi
 const log = (line) => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function draw(state) {
+async function draw(state, rite) {
   let changed = 0;
-  for (const b of boards(state)) {
+  for (const b of boards(state, rite)) {
     const hash = crypto.createHash("sha1").update(JSON.stringify(b.objects)).digest("hex");
     const had = memo.scenes[b.key];
     if (had && had.hash === hash) continue;
@@ -73,38 +73,56 @@ async function sweepStrays() {
 }
 
 // ---------- the stones ----------
-const stoneAt = (s) => [ORIGIN[0] + SPACING + s[0], ORIGIN[2] + s[2]];
-const [AX, AZ] = stoneAt(STONE_APPROVE);
-const [RX, RZ] = stoneAt(STONE_REFUSE);
-let stand = { offerId: null, armed: false, on: null, since: 0 };
+// Every stone a person can stand on right now: two for the offer that waits, two for the coin's spend.
+const at = (key, s) => { const [x, z] = inRoom(key, s); return [ORIGIN[0] + x, ORIGIN[2] + z]; };
+const R = STONE_RADIUS * SCALE;
+function stones(state, rite) {
+  const list = [];
+  const offer = offerOnTheStones(state);
+  if (offer) {
+    const subject = `offer #${offer.id}`;
+    list.push({ subject, name: "approve", pos: at("offers", STONE_APPROVE), radius: R, act: () => store.decideOffer(offer.id, "approved", HOST_NAME) });
+    list.push({ subject, name: "refuse", pos: at("offers", STONE_REFUSE), radius: R, act: () => store.decideOffer(offer.id, "refused", HOST_NAME) });
+  }
+  if (rite?.waiting) {
+    const subject = `the spend of rite ${rite.runId} asked at ${rite.waiting.askedAt}`;
+    list.push({ subject, name: "approve", pos: at("coin", RITE_APPROVE), radius: R, act: () => decideRite(rite.runId, rite.waiting.askedAt, "approved", HOST_NAME) });
+    list.push({ subject, name: "refuse", pos: at("coin", RITE_REFUSE), radius: R * 0.6, act: () => decideRite(rite.runId, rite.waiting.askedAt, "refused", HOST_NAME) });
+  }
+  return list;
+}
 
-async function hostStandsOn() {
+async function hostPosition() {
   const info = await oasis.call("get_world_info", {});
-  if (info.worldId !== WORLD) return "away"; // the host is looking at another world
+  if (info.worldId !== WORLD) return null; // the host is looking at another world
   const state = await oasis.call("get_world_state", { worldId: WORLD });
   const p = state.livePlayerAvatar?.position;
   const seen = Date.parse(state.livePlayerUpdatedAt ?? "");
-  if (!p || !Number.isFinite(seen) || Date.now() - seen > 8000) return "away";
-  if (Math.hypot(p[0] - AX, p[2] - AZ) <= STONE_RADIUS) return "approve";
-  if (Math.hypot(p[0] - RX, p[2] - RZ) <= STONE_RADIUS) return "refuse";
-  return "off";
+  if (!p || !Number.isFinite(seen) || Date.now() - seen > 8000) return null;
+  return [p[0], p[2]];
 }
 
-async function watchStones(state) {
-  const offer = offerOnTheStones(state);
-  if (!offer) { stand = { offerId: null, armed: false, on: null, since: 0 }; return false; }
-  if (stand.offerId !== offer.id) stand = { offerId: offer.id, armed: false, on: null, since: 0 };
-  const where = await hostStandsOn();
-  if (where === "away") { stand.on = null; return false; }
-  // A new offer can only be decided by someone who stepped onto the stone after it appeared.
-  if (where === "off") { stand.armed = true; stand.on = null; return false; }
-  if (!stand.armed) return false;
-  if (stand.on !== where) { stand.on = where; stand.since = Date.now(); log(`the host stepped on "${where}" for offer #${offer.id}`); return false; }
-  if (Date.now() - stand.since < DWELL_MS) return false;
-  const decision = where === "approve" ? "approved" : "refused";
-  await store.decideOffer(offer.id, decision, HOST_NAME);
-  log(`offer #${offer.id} ${decision} by ${HOST_NAME}`);
-  stand = { offerId: null, armed: false, on: null, since: 0 };
+const armed = new Set(); // subjects the host may decide: he was seen off every stone since they appeared
+let standing = { key: null, since: 0 };
+
+async function watchStones(state, rite) {
+  const list = stones(state, rite);
+  const subjects = new Set(list.map((s) => s.subject));
+  for (const s of [...armed]) if (!subjects.has(s)) armed.delete(s);
+  if (!list.length) { standing = { key: null, since: 0 }; return false; }
+  const p = await hostPosition();
+  if (!p) { standing = { key: null, since: 0 }; return false; }
+  const on = list.find((s) => Math.hypot(p[0] - s.pos[0], p[1] - s.pos[1]) <= s.radius);
+  // A new ask can only be decided by someone who stepped onto the stone after it appeared.
+  if (!on) { for (const s of subjects) armed.add(s); standing = { key: null, since: 0 }; return false; }
+  if (!armed.has(on.subject)) return false;
+  const key = `${on.subject}|${on.name}`;
+  if (standing.key !== key) { standing = { key, since: Date.now() }; log(`the host stepped on "${on.name}" for ${on.subject}`); return false; }
+  if (Date.now() - standing.since < DWELL_MS) return false;
+  armed.delete(on.subject);
+  standing = { key: null, since: 0 };
+  await on.act();
+  log(`${on.subject}: ${on.name === "approve" ? "approved" : "refused"} by ${HOST_NAME}, standing on the stone`);
   return true;
 }
 
@@ -157,7 +175,7 @@ async function main() {
       if (!state || Date.now() - lastRead >= READ_EVERY_MS) {
         state = await store.snapshot();
         lastRead = Date.now();
-        const n = await draw(state);
+        const n = await draw(state, riteView());
         if (n) log(`redrew ${n} board${n > 1 ? "s" : ""}: ${state.messages.length} messages, ${state.tasks.length} tasks, ${state.offers.length} offers`);
         maybeWakeAgent(state);
       }
@@ -169,9 +187,11 @@ async function main() {
         lastSweep = Date.now();
         const before = Object.keys(memo.scenes).length;
         await sweepStrays();
-        if (Object.keys(memo.scenes).length < before) { log("a board was gone from the world: drawing it again"); await draw(state); }
+        if (Object.keys(memo.scenes).length < before) { log("a board was gone from the world: drawing it again"); await draw(state, riteView()); }
       }
-      if (await watchStones(state)) lastRead = 0; // decided: read and redraw at once
+      const rite = riteView();
+      await draw(state, rite); // the coin's board follows the rite within a second
+      if (await watchStones(state, rite)) lastRead = 0; // decided: read and redraw at once
     } catch (e) {
       log(`error: ${e.message}`);
       await sleep(3000);

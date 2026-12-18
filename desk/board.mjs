@@ -4,11 +4,16 @@
 
 export const BOARD_W = 6.2;
 export const BOARD_H = 3.5;
-export const SPACING = 7.4;
+// Boards are designed at full size and drawn at SCALE, so four of them fit a wall 21 m wide.
+export const SCALE = 0.8;
+export const SPACING = 5.3; // metres between board centres, in the room
+export const OFFSET = { messages: -1.5 * SPACING, tasks: -0.5 * SPACING, offers: 0.5 * SPACING, coin: 1.5 * SPACING };
+// Where a stone drawn at [x, , z] on a board really lies, relative to the desk's origin.
+export const inRoom = (key, p) => [OFFSET[key] + p[0] * SCALE, p[2] * SCALE];
 // Where a person stands to approve or refuse the offer that waits, relative to the offers board.
 export const STONE_APPROVE = [-1.3, 0, 3.2];
 export const STONE_REFUSE = [1.3, 0, 3.2];
-export const STONE_RADIUS = 0.75;
+export const STONE_RADIUS = 0.9;
 
 const INK = "#f3ecdc", DIM = "#98a1ae", PANEL = "#14161b", GOLD = "#e6bd5a";
 
@@ -68,7 +73,7 @@ export function messagesBoard(state) {
     objects.push(text(0, y - 0.03, 0.13, clip(m.text, 70), 0.1, dim ? "#6f7785" : "#d6c9ef"));
     objects.push(text(0, y - 0.19, 0.13, dim ? "answered" : "waits for an answer", 0.09, dim ? "#5fbf86" : "#ffb86b"));
   });
-  return { key: "messages", name: "Deal room: client messages", offsetX: -SPACING, objects };
+  return { key: "messages", name: "Deal room: client messages", objects };
 }
 
 const STAGES = [
@@ -97,7 +102,7 @@ export function tasksBoard(state) {
     if (all.length > list.length) objects.push(text(x, 0.5, 0.09, `and ${all.length - list.length} more`, 0.09, DIM));
   });
   if (!state.tasks.length) objects.push(emptyLine("No task yet."));
-  return { key: "tasks", name: "Deal room: tasks", offsetX: 0, objects };
+  return { key: "tasks", name: "Deal room: tasks", objects };
 }
 
 const OFFER_LOOK = {
@@ -135,15 +140,97 @@ export function offersBoard(state) {
       const d = STONE_RADIUS * 2;
       objects.push({ type: "cylinder", position: [x, 0.03, z], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 });
       objects.push({ type: "cylinder", position: [x, 0.07, z], scale: [d, 0.08, d], color, roughness: 0.5, emissive: color, emissiveIntensity: 0.55 });
-      objects.push(text(x, 2.35, z, label, 0.2, color));
-      objects.push(text(x, 2.12, z, hint, 0.1, INK));
+      objects.push(text(x, 0.66, z, label, 0.2, color));
+      objects.push(text(x, 0.44, z, hint, 0.1, INK));
     };
     stone(STONE_APPROVE, "#3ddc84", "APPROVE", `stand here 3 seconds: offer #${waiting.id}`);
     stone(STONE_REFUSE, "#ff5a4d", "REFUSE", "stand here 3 seconds");
   }
-  return { key: "offers", name: "Deal room: offers", offsetX: SPACING, objects };
+  return { key: "offers", name: "Deal room: offers", objects };
 }
 
-export function boards(state) {
-  return [messagesBoard(state), tasksBoard(state), offersBoard(state)];
+// ---------- the coin ----------
+// Where a person stands to approve or refuse the spend, relative to the coin board.
+export const RITE_APPROVE = [-0.6, 0, 3.2];
+export const RITE_REFUSE = [2.0, 0, 3.2];
+const RITE_STONES = ["picture", "lore", "page", "sign", "minted"];
+const sol = (n) => (Math.round(Number(n) * 1e4) / 1e4).toString();
+const clock = (iso) => new Date(iso).toTimeString().slice(0, 8);
+
+export function coinBoard(rite) {
+  const objects = frame("THE COIN", "one sentence in, one coin out · Solana devnet, test money", "#35d0ba");
+  if (!rite) {
+    objects.push(emptyLine("No coin yet. It starts when an offer is approved."));
+    return { key: "coin", name: "Deal room: the coin", objects };
+  }
+  const waiting = Boolean(rite.waiting);
+  wrap(`"${rite.idea}"`, 64, 2).forEach((l, i) => objects.push(text(0, BOARD_H - 0.56 - i * 0.14, 0.09, l, 0.09, "#cfc7ba")));
+
+  // the five stones of the rite, as lamps on the board
+  RITE_STONES.forEach((name, i) => {
+    const x = -2.2 + i * 1.1, y = BOARD_H - 1.05;
+    const lit = rite.stones[name];
+    const red = name === "sign" && (waiting || rite.minting);
+    const color = lit ? "#e6bd5a" : red ? "#ff3b2f" : "#2b2723";
+    const lamp = { type: "sphere", position: [x, y, 0.14], scale: [0.34, 0.34, 0.16], color, roughness: 0.4 };
+    if (lit || red) { lamp.emissive = color; lamp.emissiveIntensity = lit ? 0.9 : 1.2; }
+    if (red) lamp.animation = { type: "pulse", speed: 2, amplitude: 0.12 };
+    objects.push(lamp);
+    objects.push(text(x, y - 0.3, 0.09, name.toUpperCase(), 0.09, lit ? "#f0e3c0" : red ? "#ff8a7a" : "#8d857a"));
+  });
+
+  if (rite.name) {
+    objects.push(text(0, BOARD_H - 1.7, 0.09, clip(rite.name, 28), 0.26));
+    objects.push(text(0, BOARD_H - 1.95, 0.09, "$" + rite.ticker, 0.14, "#e6bd5a"));
+    wrap(rite.pitch, 66, 2).forEach((l, i) => objects.push(text(0, BOARD_H - 2.14 - i * 0.13, 0.09, l, 0.09, "#bdb5a8")));
+  } else {
+    objects.push(text(0, BOARD_H - 1.85, 0.09, "the agent is choosing a name…", 0.14, DIM));
+  }
+
+  const y = 0.76;
+  const banner = (color, big, small) => {
+    objects.push(box(0, y, 0.085, BOARD_W - 0.5, 0.62, 0.05, color));
+    objects.push(text(0, y + 0.1, 0.13, big, 0.15));
+    if (small) objects.push(text(0, y - 0.14, 0.13, small, 0.09, "#f3ecdc"));
+  };
+  if (rite.coin) {
+    banner("#1f5f3b", rite.stones.minted ? "MINTED" : "MINTED · stamping the page", `${rite.coin}  ·  cost ${sol(rite.costSol)} SOL of test money`);
+  } else if (waiting) {
+    banner("#7d130d", `THIS SPENDS ${sol(rite.waiting.costSol)} SOL OF TEST MONEY`,
+      `${sol(rite.waiting.createSol)} to create the coin, ${sol(rite.waiting.firstBuySol)} to buy  ·  a person decides on the red stone before ${clock(rite.waiting.expiresAt)}`);
+  } else if (rite.minting) {
+    banner("#7a5a12", "APPROVED · MINTING NOW", "a person approved the spend; the coin is being created on chain");
+  } else if (rite.status === "refused") {
+    banner("#2a2d34", "REFUSED", "a person refused the spend. Nothing was minted, nothing was spent.");
+  } else if (rite.status === "expired") {
+    banner("#2a2d34", "NOBODY APPROVED IN TIME", "Nothing was minted, nothing was spent.");
+  } else if (!rite.live) {
+    banner("#2a2d34", "THE RITE STOPPED", "Nothing was minted, nothing was spent.");
+  } else {
+    banner("#1b2530", "THE AGENT IS WORKING", "name and ticker, then the picture, then the launch page");
+  }
+
+  if (waiting) {
+    const stone = ([x, , z], d, color, label, hint, size) => {
+      objects.push({ type: "cylinder", position: [x, 0.03, z], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 });
+      objects.push({ type: "cylinder", position: [x, 0.07, z], scale: [d, 0.08, d], color, roughness: 0.5, emissive: color, emissiveIntensity: 0.7 });
+      objects.push(text(x, 0.66, z, label, size, color));
+      objects.push(text(x, 0.44, z, hint, 0.1, INK));
+    };
+    stone(RITE_APPROVE, STONE_RADIUS * 2, "#ff3b2f", "THE RED STONE", `stand here 3 seconds to spend ${sol(rite.waiting.costSol)} SOL`, 0.22);
+    stone(RITE_REFUSE, STONE_RADIUS * 1.2, "#8f98a6", "REFUSE", "stand here 3 seconds", 0.14);
+  }
+  return { key: "coin", name: "Deal room: the coin", objects };
+}
+
+function shrink(o) {
+  const out = { ...o, position: o.position.map((n) => n * SCALE) };
+  if (o.type === "text") out.fontSize = o.fontSize * SCALE;
+  else out.scale = o.scale.map((n) => n * SCALE);
+  return out;
+}
+
+export function boards(state, rite = null) {
+  return [messagesBoard(state), tasksBoard(state), offersBoard(state), coinBoard(rite)]
+    .map((b) => ({ ...b, offsetX: OFFSET[b.key], objects: b.objects.map(shrink) }));
 }

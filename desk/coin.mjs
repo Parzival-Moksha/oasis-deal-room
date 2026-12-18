@@ -78,3 +78,59 @@ export function serveRiteRequest(log = () => {}) {
   log(`coin rite ${req.runId} started for ${req.who || "an agent"}: watch and approve at ${CONSOLE_URL}/?run=${req.runId}`);
   return req.runId;
 }
+
+// ---------- the coin in the room ----------
+// The newest rite of any kind (asked for by the desk, or started by hand at the console), as the
+// room shows it: which of the five stones are lit, the coin's name, and the ask at the red stone.
+export function riteView() {
+  let best = null, bestAt = -Infinity;
+  let names = [];
+  try { names = fs.readdirSync(RUNS); } catch { return null; }
+  for (const name of names) {
+    if (!RUN_ID.test(name)) continue;
+    const state = readJson(path.join(RUNS, name, "state.json"));
+    const at = Date.parse(state?.startedAt ?? "");
+    if (state && Number.isFinite(at) && at >= bestAt) { best = state; bestAt = at; }
+  }
+  if (!best) return null;
+  const cur = readJson(path.join(RUNS, "current.json"));
+  const live = Boolean(cur && cur.runId === best.runId && pidAlive(cur.pid));
+  const approval = readJson(path.join(RUNS, best.runId, "approval.json"));
+  const lit = (tool) => (best.events ?? []).some((e) => e.tool === tool && e.ok && !e.waiting);
+  const waiting = live && approval?.status === "waiting" && Date.now() < Date.parse(approval.expiresAt);
+  return {
+    runId: best.runId,
+    idea: best.idea ?? "",
+    live,
+    status: live ? (best.status || "running") : (best.done ? best.status : "stopped"),
+    stones: { picture: lit("picture"), lore: lit("lore"), page: lit("page"), sign: Boolean(best.coin), minted: Boolean(best.minted) },
+    name: best.lore?.name ?? null,
+    ticker: best.lore?.ticker ?? null,
+    pitch: best.lore?.pitch ?? null,
+    waiting: waiting
+      ? { askedAt: approval.askedAt, expiresAt: approval.expiresAt, costSol: approval.costSol, createSol: approval.createSol, firstBuySol: approval.firstBuySol }
+      : null,
+    minting: live && approval?.status === "minting",
+    coin: best.coin?.mint ?? null,
+    costSol: best.coin?.costSol ?? null,
+  };
+}
+
+// A person stood on the red stone in the room. This writes the same approval the rite's console
+// writes, with the same checks: the rite must be running, the ask must be the one the person saw,
+// and it must not have run out. sync.mjs calls this only for the host's own body; no agent tool does.
+export function decideRite(runId, askedAt, decision, by) {
+  if (!RUN_ID.test(String(runId))) throw new Error("bad run id");
+  if (decision !== "approved" && decision !== "refused") throw new Error("the decision must be approved or refused");
+  const cur = readJson(path.join(RUNS, "current.json"));
+  if (!cur || cur.runId !== runId || !pidAlive(cur.pid)) throw new Error("that rite is not running");
+  const file = path.join(RUNS, runId, "approval.json");
+  const approval = readJson(file);
+  if (!approval || approval.status !== "waiting") throw new Error("nothing is waiting for approval");
+  if (approval.askedAt !== askedAt) throw new Error("the ask changed");
+  if (Date.now() > Date.parse(approval.expiresAt)) throw new Error("too late, the ask ran out");
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ ...approval, status: decision, decidedAt: new Date().toISOString(), decidedBy: `the stone in the room (${by})` }, null, 2));
+  fs.renameSync(tmp, file);
+  return { runId, status: decision, costSol: approval.costSol };
+}

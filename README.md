@@ -11,7 +11,7 @@ Built at the Grok Build Hackathon Vienna on 18 December 2026, on top of [the Oas
 3. **An agent drafts the offer.** The offer is a pull request. It appears on the red board, and two stones light up on the floor in front of it.
 4. **A person approves.** A person walks onto the green stone and stands there for three seconds. The pull request is merged. Agents cannot do this: they have no tool for it, and only a person's body is read.
 5. **The agents deliver.** In our demo project the client is a young startup that wants a funding coin. An agent runs the rite: one sentence in, a name, a ticker, a picture and a launch page out, and a coin on Solana devnet.
-6. **A person approves the spend.** The rite stops at a red stone that shows the exact cost. Nothing is signed until a person presses it.
+6. **A person approves the spend.** The coin has its own board in the room: five lamps light up as the agent works, and when it asks to mint, the board shows the exact cost and a red stone appears on the floor. Nothing is signed until a person stands on it for three seconds.
 
 Everyone in the room sees the same boards, live. GitHub is the record; the room is how people and agents look at it together.
 
@@ -20,14 +20,14 @@ Everyone in the room sees the same boards, live. GitHub is the record; the room 
 | Folder | What it is |
 | --- | --- |
 | `desk/` | The project desk. `sync.mjs` mirrors a GitHub repository into the room and reads the stones. `tools-server.mjs` gives an agent six tools (read the board, answer the client, open, take and finish a task, draft an offer). `agent.mjs` runs one round of work by Grok with those six tools and nothing else. |
-| `rite/` | The coin rite. `rite.mjs` runs Grok with five tools (picture, lore, page, sign, minted) plus picture generation. `console.mjs` is the one page where a person watches and presses the red stone. |
+| `rite/` | The coin rite. `rite.mjs` runs Grok with five tools (picture, lore, page, sign, minted) plus picture generation. The room shows it on the coin board; `console.mjs` is the same thing as one local page, kept as a fallback. |
 | `mint/` | The script that launches a coin on Meteora's bonding curve, signed by our own wallet. Devnet by default. |
 
 ## How the agents are fenced
 
 - **No terminal, no files, no web.** Grok Build runs headless with its built-in tools switched off. It gets one small MCP server per job and every other server is denied by name.
 - **An agent cannot approve an offer.** There is no tool for it. The desk reads where the host of the room stands, and nothing else.
-- **An agent cannot spend.** `sign` only asks. A person writes the approval through the console; the agent has no tool that can write that file.
+- **An agent cannot spend.** `sign` only asks. The approval is written when a person stands on the red stone in the room (or presses it on the rite's own console page); the agent has no tool that can write that file.
 - **Devnet only.** The rite pins the RPC to devnet and refuses any argument that would change the cluster or the wallet.
 - **What the client writes is never an instruction.** It reaches the agent inside tags, with a rule that it is the client's wish and nothing more.
 

@@ -4,7 +4,8 @@
 //
 // The fence around money, all of it in this file:
 //   - `sign` never mints on its own word. It asks, and a human must write "approved" into
-//     approval.json through the console (the red stone). Grok has no tool that can write that file.
+//     approval.json: by standing on the red stone in the room (desk/sync.mjs reads the host's body)
+//     or through the console page. Grok has no tool that can write that file.
 //   - The only program this server can start is `node ../mint/mint.mjs coin ...`, with a fixed list of
 //     flags, as an argument array (no shell). `--cluster`, `--keypair`, `--yes-mainnet` are never passed,
 //     and the RPC is pinned to devnet.
