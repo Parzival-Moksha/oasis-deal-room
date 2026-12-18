@@ -137,7 +137,9 @@ function stones(state, rite) {
     list.push({ subject, name: "approve", pos: at("offers", STONE_APPROVE), radius: R, act: () => store.decideOffer(offer.id, "approved", HOST_NAME) });
     list.push({ subject, name: "refuse", pos: at("offers", STONE_REFUSE), radius: R, act: () => store.decideOffer(offer.id, "refused", HOST_NAME) });
   }
-  if (LAYOUT.take && !MIRROR) {
+  // The NEW TAKE stone sleeps for two minutes after a take: whoever lingers on it, or walks back over
+  // it while the client's message arrives, must not wipe the take that just began.
+  if (LAYOUT.take && !MIRROR && Date.now() - lastTakeAt > TAKE_REST_MS) {
     list.push({ subject: "a new take", name: "take", pos: [LAYOUT.take.at[0], LAYOUT.take.at[2]], radius: R, act: () => newTake(`${HOST_NAME}, standing on the stone`, TAKE_CLIENT_AFTER_S) });
   }
   if (!LAYOUT.coin) return list;
@@ -232,8 +234,14 @@ function maybeWakeAgent(state) {
 const TAKE_REQUEST = path.join(DATA_DIR, "take-request.json");
 const CLIENT_FILE = path.join(DESK_DIR, "demo-client.json");
 const TAKE_CLIENT_AFTER_S = Math.max(0, Number(process.env.DESK_TAKE_CLIENT_AFTER_S ?? 30) || 0);
-let clientAt = 0;
-const takeView = () => (clientAt ? { clientIn: new Date(clientAt).toTimeString().slice(0, 8) } : null);
+const TAKE_REST_MS = 120_000;
+// What a take has pending is kept in a file, so a restart of the desk in the middle loses nothing.
+const TAKE_STATE = path.join(DATA_DIR, "take-pending.json");
+const pending = (() => { try { return JSON.parse(fs.readFileSync(TAKE_STATE, "utf8")); } catch { return {}; } })();
+let clientAt = Number(pending.clientAt) || 0, lastTakeAt = Number(pending.lastTakeAt) || 0;
+const savePending = () => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(TAKE_STATE, JSON.stringify({ clientAt, lastTakeAt })); };
+const takeView = () => (clientAt ? { clientIn: new Date(clientAt).toTimeString().slice(0, 8) }
+  : Date.now() - lastTakeAt <= TAKE_REST_MS ? { resting: true } : null);
 
 async function newTake(by, clientAfterS) {
   log(`new take asked by ${by}: putting the boards away`);
@@ -242,6 +250,8 @@ async function newTake(by, clientAfterS) {
   const { archived } = await store.archiveAll();
   handled = "";
   clientAt = Number.isFinite(clientAfterS) && clientAfterS >= 0 && fs.existsSync(CLIENT_FILE) ? Date.now() + clientAfterS * 1000 : 0;
+  lastTakeAt = Date.now();
+  savePending();
   log(`new take: ${archived} cards put away${rite.stopped ? ", a running coin rite stopped" : ""}${clientAt ? `; the client writes again in ${clientAfterS} s` : ""}`);
 }
 
@@ -257,6 +267,7 @@ async function serveTake() {
   }
   if (clientAt && Date.now() >= clientAt) {
     clientAt = 0;
+    savePending();
     const m = JSON.parse(fs.readFileSync(CLIENT_FILE, "utf8"));
     const made = await store.addMessage(m);
     log(`the client wrote (message #${made.id}): ${m.title}`);

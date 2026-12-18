@@ -291,9 +291,10 @@ export function companyBoard(company) {
 // One stone on the floor for rehearsing: three seconds on it put every card away and stop a running
 // coin rite, and a little later the client writes again. Drawn only where the layout gives it a spot.
 export function takeStone(take) {
-  const d = STONE_RADIUS * 2, color = "#6f8fb8";
-  const hint = take?.clientIn
-    ? `boards cleared - the client writes at ${take.clientIn}`
+  const resting = Boolean(take?.clientIn || take?.resting);
+  const d = STONE_RADIUS * 2, color = resting ? "#59606b" : "#6f8fb8";
+  const hint = take?.clientIn ? `boards cleared - the client writes at ${take.clientIn}`
+    : resting ? "a take just began - this stone sleeps for two minutes"
     : "stand here 3 seconds: boards cleared, the client writes again";
   return { key: "take", name: "Deal room: new take", objects: [
     { type: "cylinder", position: [0, 0.03, 0], scale: [d + 0.24, 0.06, d + 0.24], color: "#f3ecdc", roughness: 0.6 },
