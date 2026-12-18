@@ -27,11 +27,12 @@ export function latestRite() {
   const mine = readJson(DESK_RITE);
   if (!mine || !RUN_ID.test(String(mine.runId))) return null;
   const best = readJson(path.join(RUNS, mine.runId, "state.json"));
-  if (!best) return fs.existsSync(REQUEST) ? { runId: mine.runId, idea: mine.idea, live: true, status: "starting", name: null, ticker: null, coin: null, solscan: null, stamped: false, page: null, console: `${CONSOLE_URL}/?run=${mine.runId}` } : null;
+  if (!best) return fs.existsSync(REQUEST) ? { runId: mine.runId, offerId: mine.offerId ?? null, idea: mine.idea, live: true, status: "starting", name: null, ticker: null, coin: null, solscan: null, stamped: false, page: null, console: `${CONSOLE_URL}/?run=${mine.runId}` } : null;
   const cur = readJson(path.join(RUNS, "current.json"));
   const live = Boolean(cur && cur.runId === best.runId && pidAlive(cur.pid));
   return {
     runId: best.runId,
+    offerId: mine.offerId ?? null,
     idea: best.idea,
     live,
     status: live ? best.status : (best.done ? best.status : "stopped"),
@@ -45,6 +46,19 @@ export function latestRite() {
   };
 }
 
+// Which approved offer the next coin belongs to. Every coin is made for one approved offer, and an
+// offer gets one coin: an offer approved after the last coin's offer is still owed its coin.
+//   offers: the board's offers; last: latestRite() or null.
+export function coinPlan(offers, last) {
+  const approved = offers.filter((o) => o.status === "approved").sort((a, b) => a.id - b.id);
+  const owed = approved.filter((o) => o.id > (last?.offerId ?? 0));
+  if (owed.length) return { owed: owed[0], retry: null };
+  // Nothing new is owed. The last rite may be tried again if it ended without a coin.
+  const lastOffer = approved.find((o) => o.id === last?.offerId) ?? null;
+  const retry = last && !last.coin && !last.live && lastOffer ? lastOffer : null;
+  return { owed: null, retry };
+}
+
 export function riteRunning() {
   const cur = readJson(path.join(RUNS, "current.json"));
   return Boolean(cur && pidAlive(cur.pid)) || fs.existsSync(REQUEST);
@@ -53,10 +67,10 @@ export function riteRunning() {
 // An agent's tool does not start the rite itself. Measured on 18 Dec: Grok ends every process its
 // tool server started when the agent's round ends, so a rite started from the tool died after six
 // seconds. The tool leaves a request; the desk's own loop (sync.mjs), which keeps running, starts it.
-export function requestRite(idea, who) {
+export function requestRite(idea, who, offerId = null) {
   const runId = newRunId();
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const req = { runId, idea, who, at: new Date().toISOString() };
+  const req = { runId, offerId, idea, who, at: new Date().toISOString() };
   fs.writeFileSync(DESK_RITE, JSON.stringify(req, null, 2));
   fs.writeFileSync(REQUEST, JSON.stringify(req, null, 2));
   return { runId, console: `${CONSOLE_URL}/?run=${runId}` };
@@ -133,7 +147,7 @@ export function askRiteAgain(runId, by) {
   const state = readJson(path.join(RUNS, runId, "state.json"));
   if (state?.coin) throw new Error("the coin already exists");
   if (state && state.status === "refused") throw new Error("a person refused this spend; it is not asked again from the room");
-  return requestRite(mine.idea, `${by}, asking again`);
+  return requestRite(mine.idea, `${by}, asking again`, mine.offerId ?? null);
 }
 
 // A person stood on the red stone in the room. This writes the same approval the rite's console

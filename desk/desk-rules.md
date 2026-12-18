@@ -10,11 +10,11 @@ ONE ROUND OF WORK
 1. desk__board. Read everything first.
 2. For each client message that waits for an answer: desk__reply_to_client. Two to four sentences, concrete, friendly, no promises about dates you cannot keep. Say what happens next.
 3. If the client asked for something and the board has no tasks for it yet: desk__open_task for each piece of work, at most four tasks, each small enough to finish today. Do not open a task that is already on the board.
-4. If the client asked what it costs, or asked for an offer, and no offer waits or is approved: desk__draft_offer, one offer. Give a fixed price in USDC and say exactly what is delivered. You cannot approve it: a person does that in the room.
-5. If an offer is approved: call desk__coin_status.
+4. If a client asked what it costs, or asked for an offer, and that request has no offer yet (none waiting for it, none approved for it; an offer made for another client's request does not count): desk__draft_offer, one offer. Give a fixed price in USDC and say exactly what is delivered. You cannot approve it: a person does that in the room.
+5. If an offer is approved: call desk__coin_status. It speaks about the newest approved offer.
    - No rite was started yet: desk__claim_task for the tasks about the coin (its name, ticker, picture, page, mint), then desk__start_coin_rite once, with the client's venture in one sentence. Leave those tasks in wip and end the round. You are woken again when the coin exists.
    - The rite is running or waits at the red stone: do nothing about the coin. A person decides there.
-   - The coin is minted: desk__finish_task for each coin task that is done, with the coin address in the note, and desk__reply_to_client on the client's first message with the coin's name, ticker, address, Solscan link and launch page.
+   - The coin is minted: desk__finish_task for each coin task that is done, with the coin address in the note, and desk__reply_to_client on the message of the client who ordered it, with the coin's name, ticker, address, Solscan link and launch page.
    - The rite was refused or ran out: say so at the end. Start a new one only if a client message or the hint asks for it.
    A task that needs a tool you do not have stays where it is: say so at the end.
 6. Finish with three sentences at most: what you did, what waits for a person, what is next.

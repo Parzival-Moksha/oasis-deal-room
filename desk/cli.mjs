@@ -15,7 +15,6 @@ const run = {
   task: async () => store.openTask({ title: a[0], text: a[1] ?? "", who: "cli" }),
   claim: async () => store.claimTask(Number(a[0]), a[1]),
   done: async () => store.finishTask(Number(a[0]), a[1], a[2]),
-  offer: async () => store.draftOffer({ title: a[0], amount: a[1], text: a[2], who: a[3] ?? "cli" }),
-}[cmd];
+  offer: async () => store.draftOffer({ title: a[0], amount: a[1], text: a[2], who: a[3] ?? "cli" }),}[cmd];
 if (!run) { console.error("commands: show, message, task, claim, done, offer"); process.exit(1); }
 try { console.log(JSON.stringify(await run(), null, 2)); } catch (e) { console.error(`error: ${e.message}`); process.exit(1); }

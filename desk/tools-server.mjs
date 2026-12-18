@@ -10,7 +10,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { latestRite, requestRite, riteRunning } from "./coin.mjs";
+import { coinPlan, latestRite, requestRite, riteRunning } from "./coin.mjs";
 import { openStore } from "./store.mjs";
 
 const WHO = (process.env.DESK_AGENT || "agent").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -141,9 +141,11 @@ const TOOLS = [
       if (!s.offers.some((o) => o.status === "approved")) fail("no offer is approved yet. The coin is only made after a person approved an offer.");
       if (riteRunning()) fail("a coin rite is already running. Call coin_status.");
       const last = latestRite();
-      if (last?.coin) fail(`the coin already exists: ${last.name} ($${last.ticker}), ${last.coin}. Call coin_status.`);
-      const r = requestRite(idea, WHO);
-      return `The coin rite has started (${r.runId}). In about a minute it waits for a person at the red stone. Leave your task in wip and end this round; you are woken when the coin exists.`;
+      const plan = coinPlan(s.offers, last);
+      const offer = plan.owed ?? plan.retry;
+      if (!offer) fail(last?.coin ? `every approved offer has its coin. The last one: ${last.name} ($${last.ticker}), ${last.coin}. Call coin_status.` : "no approved offer is owed a coin. Call coin_status.");
+      const r = requestRite(idea, WHO, offer.id);
+      return `The coin rite for offer #${offer.id} has started (${r.runId}). In about a minute it waits for a person at the red stone. Leave your task in wip and end this round; you are woken when the coin exists.`;
     },
   },
   {
@@ -152,8 +154,14 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async run() {
       const r = latestRite();
+      const s = await store.snapshot();
+      const plan = coinPlan(s.offers, r);
+      if (plan.owed) {
+        return `Offer #${plan.owed.id} ("${plan.owed.title}") is approved and has no coin yet: no rite was started for it yet.` +
+          (r?.coin ? `\n(An earlier offer, #${r.offerId ?? "?"}, already has its coin, ${r.name}. That one is finished; leave it.)` : "");
+      }
       if (!r) return "No coin rite was started yet.";
-      const lines = [`Rite ${r.runId}: ${r.status}${r.live ? " (running now)" : ""}.`];
+      const lines = [`Rite ${r.runId}${r.offerId ? ` for offer #${r.offerId}` : ""}: ${r.status}${r.live ? " (running now)" : ""}.`];
       if (r.name) lines.push(`Coin: ${r.name} ($${r.ticker}).`);
       if (r.status === "waiting") lines.push("It waits for a person to press the red stone. You cannot press it.");
       if (r.coin) lines.push(`Coin address: ${r.coin}`, `Explorer: ${r.solscan}`, `Launch page: ${r.page}`);
