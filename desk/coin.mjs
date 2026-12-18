@@ -80,7 +80,7 @@ export function serveRiteRequest(log = () => {}) {
 }
 
 // ---------- the coin in the room ----------
-// The newest rite of any kind (asked for by the desk, or started by hand at the console), as the
+// The newest rite (asked for by the desk, or started by hand at the console a moment ago), as the
 // room shows it: which of the five stones are lit, the coin's name, and the ask at the red stone.
 export function riteView() {
   let best = null, bestAt = -Infinity;
@@ -95,6 +95,10 @@ export function riteView() {
   if (!best) return null;
   const cur = readJson(path.join(RUNS, "current.json"));
   const live = Boolean(cur && cur.runId === best.runId && pidAlive(cur.pid));
+  // A rite somebody started by hand belongs on the project's board only while it is news: once it
+  // has been over for a quarter of an hour the board is the project's own again.
+  const own = readJson(DESK_RITE)?.runId === best.runId;
+  if (!own && !live && Date.now() - bestAt > 15 * 60_000) return null;
   const approval = readJson(path.join(RUNS, best.runId, "approval.json"));
   const lit = (tool) => (best.events ?? []).some((e) => e.tool === tool && e.ok && !e.waiting);
   const waiting = live && approval?.status === "waiting" && Date.now() < Date.parse(approval.expiresAt);
